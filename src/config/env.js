@@ -15,6 +15,10 @@ function loadEnv() {
     throw new Error("CHRYNA_OWNER_IDS must contain either zero or exactly three comma-separated Discord user IDs.");
   }
 
+  if ((process.env.NODE_ENV || "development") === "production" && ownerIds.length !== 3) {
+    throw new Error("Set exactly three CHRYNA_OWNER_IDS before starting Chryna in production.");
+  }
+
   for (const id of ownerIds) {
     if (!/^\d{15,25}$/.test(id)) {
       throw new Error("Every CHRYNA_OWNER_IDS entry must be a valid Discord snowflake.");
