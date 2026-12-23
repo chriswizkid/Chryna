@@ -30,8 +30,8 @@ registerCommand({
   category: "General",
   execute: async ({ reply, client }) => {
     const sent = await reply("Checking connection…");
-    const latency = sent.createdTimestamp - Date.now();
-    await sent.edit(`Pong! Gateway: ${client.ws.ping}ms • Response: ${Math.abs(latency)}ms`);
+    const responseMs = Math.max(0, Date.now() - sent.createdTimestamp);
+    await sent.edit(`Pong! Gateway: ${client.ws.ping}ms • Response: ${responseMs}ms`);
   }
 });
 
@@ -52,7 +52,7 @@ registerCommand({
       .setDescription(
         [...grouped.entries()]
           .map(([category, commands]) =>
-            `**${category}**\n${commands.map((command) => `\`\`${command.name}\`\`\` — ${command.description}`).join("\n")}`
+            `**${category}**\n${commands.map((command) => `\`${command.name}\` — ${command.description}`).join("\n")}`
           )
           .join("\n\n")
       );
