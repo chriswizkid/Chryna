@@ -18,6 +18,7 @@ async function connectDatabase(uri, databaseName) {
 
   await Promise.all([
     database.collection("guild_configs").createIndex({ guildId: 1 }, { unique: true }),
+    database.collection("runtime_locks").createIndex({ leaseUntil: 1 }, { expireAfterSeconds: 0 }),
     database.collection("invite_events").createIndex({ guildId: 1, memberId: 1 }, { unique: true }),
     database.collection("tickets").createIndex({ guildId: 1, ticketNumber: 1 }),
     database.collection("webhook_records").createIndex({ guildId: 1, webhookId: 1 }, { unique: true }),
