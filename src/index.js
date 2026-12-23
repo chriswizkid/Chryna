@@ -2,36 +2,52 @@ require("dotenv").config();
 
 const { loadEnv } = require("./config/env");
 const { connectDatabase, closeDatabase } = require("./database/mongo");
+const { acquireRuntimeLock } = require("./services/runtime-lock");
 const { createBotClient } = require("./bot/client");
 
 async function main() {
-  const config = loadEnv();
-  await connectDatabase(config.mongoUri, config.mongoDbName);
-
-  const client = createBotClient();
-  await client.login(config.discordToken);
-
+  let client;
+  let releaseRuntimeLock;
   let shuttingDown = false;
-  const shutdown = async (signal) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    console.log(`[Chryna] Received ${signal}; shutting down gracefully.`);
 
-    try {
-      client.destroy();
+  try {
+    const config = loadEnv();
+    await connectDatabase(config.mongoUri, config.mongoDbName);
+
+    releaseRuntimeLock = await acquireRuntimeLock(async () => {
+      if (client) client.destroy();
       await closeDatabase();
-      process.exitCode = 0;
-    } catch (error) {
-      console.error("[Chryna] Shutdown failed:", error);
       process.exitCode = 1;
-    }
-  };
+    });
 
-  process.once("SIGINT", () => shutdown("SIGINT"));
-  process.once("SIGTERM", () => shutdown("SIGTERM"));
+    client = createBotClient();
+
+    const shutdown = async (signal) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      console.log(`[Chryna] Received ${signal}; shutting down gracefully.`);
+
+      try {
+        client.destroy();
+        if (releaseRuntimeLock) await releaseRuntimeLock();
+        await closeDatabase();
+        process.exitCode = 0;
+      } catch (error) {
+        console.error("[Chryna] Shutdown failed:", error);
+        process.exitCode = 1;
+      }
+    };
+
+    process.once("SIGINT", () => void shutdown("SIGINT"));
+    process.once("SIGTERM", () => void shutdown("SIGTERM"));
+
+    await client.login(config.discordToken);
+  } catch (error) {
+    console.error("[Chryna] Fatal startup error:", error);
+    if (releaseRuntimeLock) await releaseRuntimeLock();
+    await closeDatabase().catch(() => {});
+    process.exitCode = 1;
+  }
 }
 
-main().catch((error) => {
-  console.error("[Chryna] Fatal startup error:", error);
-  process.exitCode = 1;
-});
+void main();
