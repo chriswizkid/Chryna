@@ -80,5 +80,6 @@ require("../commands/fun")(registerCommand);
 require("../commands/moderation")(registerCommand);
 require("../commands/invites")(registerCommand);
 require("../commands/server-settings")(registerCommand);
+require("../commands/utility")(registerCommand);
 
 module.exports = { prefixCommands, slashCommands, registeredCommands, registerCommand };
