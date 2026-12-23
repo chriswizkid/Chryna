@@ -2,13 +2,31 @@ const {
   Client,
   GatewayIntentBits,
   Partials,
-  Events,
-  PermissionsBitField
+  Events
 } = require("discord.js");
 const { getDatabase } = require("../database/mongo");
 const { prefixCommands, slashCommands } = require("./commands");
 
 const DEFAULT_PREFIX = "!";
+
+async function ensureGuildConfig(guildId) {
+  await getDatabase().collection("guild_configs").updateOne(
+    { guildId },
+    {
+      $setOnInsert: {
+        guildId,
+        prefix: DEFAULT_PREFIX,
+        createdAt: new Date(),
+        modules: {},
+        welcome: { enabled: false },
+        goodbye: { enabled: false },
+        inviteTracking: { enabled: false },
+        auditLogs: { enabled: false }
+      }
+    },
+    { upsert: true }
+  );
+}
 
 function createBotClient() {
   const client = new Client({
@@ -26,6 +44,13 @@ function createBotClient() {
     console.log(`[Chryna] Logged in as ${readyClient.user.tag}`);
 
     try {
+      await Promise.all(readyClient.guilds.cache.map((guild) => ensureGuildConfig(guild.id)));
+      console.log(`[Chryna] Initialised configuration for ${readyClient.guilds.cache.size} servers.`);
+    } catch (error) {
+      console.error("[Chryna] Existing server configuration initialisation failed:", error);
+    }
+
+    try {
       await readyClient.application.commands.set(slashCommands);
       console.log(`[Chryna] Registered ${slashCommands.length} global slash commands.`);
     } catch (error) {
@@ -35,23 +60,7 @@ function createBotClient() {
 
   client.on(Events.GuildCreate, async (guild) => {
     try {
-      const collection = getDatabase().collection("guild_configs");
-      await collection.updateOne(
-        { guildId: guild.id },
-        {
-          $setOnInsert: {
-            guildId: guild.id,
-            prefix: DEFAULT_PREFIX,
-            createdAt: new Date(),
-            modules: {},
-            welcome: { enabled: false },
-            goodbye: { enabled: false },
-            inviteTracking: { enabled: false },
-            auditLogs: { enabled: false }
-          }
-        },
-        { upsert: true }
-      );
+      await ensureGuildConfig(guild.id);
       console.log(`[Chryna] Joined ${guild.name} (${guild.id})`);
     } catch (error) {
       console.error(`[Chryna] Could not initialise guild ${guild.id}:`, error);
@@ -62,8 +71,9 @@ function createBotClient() {
     if (!message.guild || message.author.bot || !message.content) return;
 
     try {
-      const collection = getDatabase().collection("guild_configs");
-      const config = await collection.findOne({ guildId: message.guild.id });
+      const config = await getDatabase().collection("guild_configs").findOne({
+        guildId: message.guild.id
+      });
       const prefix = config?.prefix || DEFAULT_PREFIX;
       if (!message.content.startsWith(prefix)) return;
 
@@ -125,7 +135,7 @@ function createBotClient() {
         member: interaction.member,
         user: interaction.user,
         args: [],
-        reply: (payload) => interaction.reply(payload),
+        reply: (payload) => interaction.reply({ content: payload, fetchReply: true }),
         config
       });
     } catch (error) {
