@@ -189,7 +189,7 @@ function registerFunCommands(registerCommand) {
         if (imageUrl) embed.setImage(imageUrl);
         return context.reply({
           content: `${invoker} ${verb} ${target}!`,
-          embeds: imageUrl ? [embed] : [],
+          ...(imageUrl ? { embeds: [embed] } : {}),
           allowedMentions: { users: [invoker.id, target.id] }
         });
       }
