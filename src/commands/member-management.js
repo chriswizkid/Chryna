@@ -38,7 +38,7 @@ function resolveRole(context) {
   if (mentioned) return mentioned;
   const id = (context.args || []).find((part) => /^\d{15,25}$/.test(part));
   if (id) return context.guild.roles.cache.get(id) || null;
-  const name = (context.args || []).filter((part) => !/^<@!?\d+>$/.test(part)).join(" ").trim().toLowerCase();
+  const name = (context.args || []).filter((part) => !/^<@!?\d+>$/.test(part) && !["add", "give", "remove"].includes(part.toLowerCase())).join(" ").trim().toLowerCase();
   return name ? context.guild.roles.cache.find((role) => role.name.toLowerCase() === name) || null : null;
 }
 
