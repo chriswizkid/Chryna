@@ -1,5 +1,6 @@
 const { Events } = require("discord.js");
 const { getDatabase } = require("../database/mongo");
+const { sendMemberMessage } = require("./member-messages");
 
 const snapshots = new Map();
 const guildQueues = new Map();
@@ -75,14 +76,20 @@ function attachInviteTracker(client) {
         },
         { upsert: true }
       );
+      await sendMemberMessage(member, "welcome", inviterId);
     }).catch((error) => console.error("[Chryna] Invite join tracking failed:", error));
   });
 
   client.on(Events.GuildMemberRemove, (member) => {
-    void getDatabase().collection("invite_events").updateOne(
-      { guildId: member.guild.id, memberId: member.id },
-      { $set: { leftAt: new Date() } }
-    ).catch((error) => console.error("[Chryna] Invite leave tracking failed:", error));
+    void (async () => {
+      const collection = getDatabase().collection("invite_events");
+      const record = await collection.findOne({ guildId: member.guild.id, memberId: member.id });
+      await sendMemberMessage(member, "goodbye", record?.inviterId || null);
+      await collection.updateOne(
+        { guildId: member.guild.id, memberId: member.id },
+        { $set: { leftAt: new Date() } }
+      );
+    })().catch((error) => console.error("[Chryna] Invite leave tracking failed:", error));
   });
 }
 
