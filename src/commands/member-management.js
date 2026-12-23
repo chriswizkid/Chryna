@@ -8,8 +8,6 @@ function hasPermission(context, permission) {
 
 async function getTarget(context) {
   if (context.interaction) {
-    const member = context.interaction.options.getMember("member");
-    if (member?.user) return member;
     const user = context.interaction.options.getUser("member");
     return user ? context.guild.members.fetch(user.id).catch(() => null) : null;
   }
