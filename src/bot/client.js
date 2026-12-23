@@ -7,7 +7,7 @@ const {
 const { getDatabase } = require("../database/mongo");
 const { prefixCommands, slashCommands } = require("./commands");
 
-const DEFAULT_PREFIX = "!";
+const DEFAULT_PREFIX = "-";
 
 async function ensureGuildConfig(guildId) {
   await getDatabase().collection("guild_configs").updateOne(
