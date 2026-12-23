@@ -2,26 +2,41 @@ const { SlashCommandBuilder, EmbedBuilder } = require("discord.js");
 
 const prefixCommands = new Map();
 const slashCommands = [];
+const registeredCommands = [];
 
-function registerCommand({ name, description, category = "General", execute, slash = true }) {
-  if (!name || typeof execute !== "function") {
-    throw new TypeError("A command requires a name and execute function.");
-  }
-  if (prefixCommands.has(name)) {
-    throw new Error(`Duplicate command registration: ${name}`);
+function registerCommand({
+  name,
+  aliases = [],
+  description,
+  category = "General",
+  configureSlash,
+  execute,
+  slash = true
+}) {
+  if (!name || typeof execute !== "function" || !description) {
+    throw new TypeError("A command requires a name, description, and execute function.");
   }
 
-  const definition = { name, description, category, execute };
-  prefixCommands.set(name, definition);
+  const names = [name, ...aliases];
+  for (const commandName of names) {
+    if (prefixCommands.has(commandName)) {
+      throw new Error(`Duplicate command or alias registration: ${commandName}`);
+    }
+  }
+
+  const definition = { name, aliases, description, category, execute };
+  registeredCommands.push(definition);
+  for (const commandName of names) prefixCommands.set(commandName, definition);
 
   if (slash) {
-    slashCommands.push(
-      new SlashCommandBuilder()
-        .setName(name)
-        .setDescription(description.slice(0, 100))
-        .toJSON()
-    );
+    let builder = new SlashCommandBuilder()
+      .setName(name)
+      .setDescription(description.slice(0, 100));
+    if (configureSlash) builder = configureSlash(builder) || builder;
+    slashCommands.push(builder.toJSON());
   }
+
+  return definition;
 }
 
 registerCommand({
@@ -41,7 +56,7 @@ registerCommand({
   category: "General",
   execute: async ({ reply }) => {
     const grouped = new Map();
-    for (const command of prefixCommands.values()) {
+    for (const command of registeredCommands) {
       if (!grouped.has(command.category)) grouped.set(command.category, []);
       grouped.get(command.category).push(command);
     }
@@ -61,4 +76,6 @@ registerCommand({
   }
 });
 
-module.exports = { prefixCommands, slashCommands, registerCommand };
+require("../commands/fun")(registerCommand);
+
+module.exports = { prefixCommands, slashCommands, registeredCommands, registerCommand };
