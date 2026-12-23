@@ -142,6 +142,8 @@ function registerUtilityCommands(registerCommand) {
       if (seconds === null || seconds < 0 || seconds > 21600) return respond(context, "Use a duration from 0 seconds to 6 hours, or off.");
       const channel = channelOf(context);
       if (!channel?.setRateLimitPerUser) return respond(context, "Slowmode is not supported in this channel.");
+      const botMember = context.guild.members.me;
+      if (!botMember?.permissionsIn(channel).has(PermissionsBitField.Flags.ManageChannels)) return respond(context, "I need Manage Channels permission in this channel.");
       await channel.setRateLimitPerUser(seconds);
       return respond(context, seconds === 0 ? "🐌 Slowmode disabled." : "🐌 Slowmode set to " + seconds + " seconds.");
     }
@@ -185,11 +187,16 @@ function registerUtilityCommands(registerCommand) {
       const channel = channelOf(context);
       if (!channel?.bulkDelete || !channel.messages) return respond(context, "Message cleanup is not supported in this channel.");
 
+      const botMember = context.guild.members.me;
+      if (!botMember?.permissionsIn(channel).has(PermissionsBitField.Flags.ManageMessages)) return respond(context, "I need Manage Messages permission in this channel.");
       const fetchCount = Math.min(100, amount + (context.message ? 1 : 0));
       const fetched = await channel.messages.fetch({ limit: fetchCount });
       const targets = fetched.filter((item) => !context.message || item.id !== context.message.id).first(amount);
       const deleted = targets.length ? await channel.bulkDelete(targets, true) : new Map();
-      if (context.message) await context.message.delete().catch(() => {});
+      if (context.message) {
+        await context.message.delete().catch(() => {});
+        return channel.send("🧹 Deleted " + deleted.size + " message(s). Messages older than 14 days are skipped by Discord.");
+      }
       return respond(context, "🧹 Deleted " + deleted.size + " message(s). Messages older than 14 days are skipped by Discord.");
     }
   });
