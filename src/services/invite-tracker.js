@@ -47,14 +47,14 @@ function attachInviteTracker(client) {
   client.on(Events.GuildMemberAdd, (member) => {
     void serialiseGuild(member.guild.id, async () => {
       const guild = member.guild;
-      const previous = snapshots.get(guild.id) || new Map();
+      const previous = snapshots.get(guild.id);
       let inviterId = null;
 
       try {
         const currentInvites = await guild.invites.fetch();
-        const usedInvite = currentInvites.find((invite) =>
-          (invite.uses || 0) > (previous.get(invite.code) || 0)
-        );
+        const usedInvite = previous
+          ? currentInvites.find((invite) => (invite.uses || 0) > (previous.get(invite.code) || 0))
+          : null;
         inviterId = usedInvite?.inviter?.id || null;
         snapshots.set(guild.id, new Map(currentInvites.map((invite) => [invite.code, invite.uses || 0])));
       } catch (error) {
