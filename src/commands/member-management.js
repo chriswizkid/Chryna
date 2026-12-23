@@ -22,8 +22,8 @@ async function getActor(context) {
 }
 
 function canActorEdit(actor, target, guild) {
-  if (!actor || !target || actor.id === target.id || target.id === guild.ownerId) return false;
-  return actor.id === guild.ownerId || actor.roles.highest.comparePositionTo(target.roles.highest) > 0;
+  if (!actor || !target || target.id === guild.ownerId) return false;
+  return actor.id === guild.ownerId || actor.id === target.id || actor.roles.highest.comparePositionTo(target.roles.highest) > 0;
 }
 
 function canBotEdit(target, guild) {
