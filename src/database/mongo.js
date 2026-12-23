@@ -23,6 +23,8 @@ async function connectDatabase(uri, databaseName) {
     database.collection("tickets").createIndex({ guildId: 1, ticketNumber: 1 }),
     database.collection("webhook_records").createIndex({ guildId: 1, webhookId: 1 }, { unique: true }),
     database.collection("audit_configs").createIndex({ guildId: 1 }, { unique: true }),
+    database.collection("warnings").createIndex({ guildId: 1, userId: 1, createdAt: 1 }),
+    database.collection("staff_actions").createIndex({ guildId: 1, moderatorId: 1, createdAt: -1 }),
     database.collection("command_usage").createIndex({ guildId: 1, commandName: 1 }),
     database.collection("custom_commands").createIndex({ guildId: 1, name: 1 }, { unique: true })
   ]);
