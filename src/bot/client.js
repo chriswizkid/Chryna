@@ -7,6 +7,7 @@ const {
 const { getDatabase } = require("../database/mongo");
 const { prefixCommands, slashCommands } = require("./commands");
 const { attachInviteTracker } = require("../services/invite-tracker");
+const { attachMessageCache, handleAfkMessage } = require("../services/message-cache");
 
 const DEFAULT_PREFIX = "-";
 
@@ -76,7 +77,10 @@ function createBotClient() {
         guildId: message.guild.id
       });
       const prefix = config?.prefix || DEFAULT_PREFIX;
-      if (!message.content.startsWith(prefix)) return;
+      const startsWithPrefix = message.content.startsWith(prefix);
+      const firstWord = startsWithPrefix ? message.content.slice(prefix.length).trim().split(/\\s+/)[0]?.toLowerCase() : "";
+      if (firstWord !== "afk") await handleAfkMessage(message);
+      if (!startsWithPrefix) return;
 
       const input = message.content.slice(prefix.length).trim();
       if (!input) return;
@@ -151,6 +155,7 @@ function createBotClient() {
   });
 
   attachInviteTracker(client);
+  attachMessageCache(client);
 
   client.on(Events.Error, (error) => console.error("[Chryna] Discord client error:", error));
   client.on(Events.Warn, (warning) => console.warn("[Chryna] Discord warning:", warning));
