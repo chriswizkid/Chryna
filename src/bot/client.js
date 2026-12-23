@@ -135,7 +135,7 @@ function createBotClient() {
         member: interaction.member,
         user: interaction.user,
         args: [],
-        reply: (payload) => interaction.reply({ content: payload, fetchReply: true }),
+        reply: (payload) => interaction.reply(typeof payload === "string" ? { content: payload, fetchReply: true } : { ...payload, fetchReply: true }),
         config
       });
     } catch (error) {
