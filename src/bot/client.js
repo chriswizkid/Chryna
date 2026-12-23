@@ -1,0 +1,148 @@
+const {
+  Client,
+  GatewayIntentBits,
+  Partials,
+  Events,
+  PermissionsBitField
+} = require("discord.js");
+const { getDatabase } = require("../database/mongo");
+const { prefixCommands, slashCommands } = require("./commands");
+
+const DEFAULT_PREFIX = "!";
+
+function createBotClient() {
+  const client = new Client({
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMembers,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.GuildInvites,
+      GatewayIntentBits.MessageContent
+    ],
+    partials: [Partials.Channel, Partials.Message, Partials.User, Partials.GuildMember]
+  });
+
+  client.once(Events.ClientReady, async (readyClient) => {
+    console.log(`[Chryna] Logged in as ${readyClient.user.tag}`);
+
+    try {
+      await readyClient.application.commands.set(slashCommands);
+      console.log(`[Chryna] Registered ${slashCommands.length} global slash commands.`);
+    } catch (error) {
+      console.error("[Chryna] Slash command registration failed:", error);
+    }
+  });
+
+  client.on(Events.GuildCreate, async (guild) => {
+    try {
+      const collection = getDatabase().collection("guild_configs");
+      await collection.updateOne(
+        { guildId: guild.id },
+        {
+          $setOnInsert: {
+            guildId: guild.id,
+            prefix: DEFAULT_PREFIX,
+            createdAt: new Date(),
+            modules: {},
+            welcome: { enabled: false },
+            goodbye: { enabled: false },
+            inviteTracking: { enabled: false },
+            auditLogs: { enabled: false }
+          }
+        },
+        { upsert: true }
+      );
+      console.log(`[Chryna] Joined ${guild.name} (${guild.id})`);
+    } catch (error) {
+      console.error(`[Chryna] Could not initialise guild ${guild.id}:`, error);
+    }
+  });
+
+  client.on(Events.MessageCreate, async (message) => {
+    if (!message.guild || message.author.bot || !message.content) return;
+
+    try {
+      const collection = getDatabase().collection("guild_configs");
+      const config = await collection.findOne({ guildId: message.guild.id });
+      const prefix = config?.prefix || DEFAULT_PREFIX;
+      if (!message.content.startsWith(prefix)) return;
+
+      const input = message.content.slice(prefix.length).trim();
+      if (!input) return;
+
+      const [name, ...args] = input.split(/\s+/);
+      const command = prefixCommands.get(name.toLowerCase());
+      if (!command) return;
+
+      await getDatabase().collection("command_usage").insertOne({
+        guildId: message.guild.id,
+        commandName: command.name,
+        userId: message.author.id,
+        channelId: message.channel.id,
+        usedAt: new Date()
+      }).catch((error) => console.error("[Chryna] Command usage write failed:", error));
+
+      await command.execute({
+        client,
+        message,
+        guild: message.guild,
+        member: message.member,
+        user: message.author,
+        args,
+        reply: (payload) => message.reply(payload)
+      });
+    } catch (error) {
+      console.error("[Chryna] Prefix command failed:", error);
+      if (message.channel.isSendable()) {
+        await message.reply("Something went wrong while running that command.").catch(() => {});
+      }
+    }
+  });
+
+  client.on(Events.InteractionCreate, async (interaction) => {
+    if (!interaction.isChatInputCommand() || !interaction.guildId) return;
+
+    const command = prefixCommands.get(interaction.commandName);
+    if (!command) return;
+
+    try {
+      const config = await getDatabase().collection("guild_configs").findOne({
+        guildId: interaction.guildId
+      });
+
+      await getDatabase().collection("command_usage").insertOne({
+        guildId: interaction.guildId,
+        commandName: command.name,
+        userId: interaction.user.id,
+        channelId: interaction.channelId,
+        usedAt: new Date()
+      }).catch((error) => console.error("[Chryna] Command usage write failed:", error));
+
+      await command.execute({
+        client,
+        interaction,
+        guild: interaction.guild,
+        member: interaction.member,
+        user: interaction.user,
+        args: [],
+        reply: (payload) => interaction.reply(payload),
+        config
+      });
+    } catch (error) {
+      console.error("[Chryna] Slash command failed:", error);
+      const response = { content: "Something went wrong while running that command.", ephemeral: true };
+      if (interaction.deferred || interaction.replied) {
+        await interaction.followUp(response).catch(() => {});
+      } else {
+        await interaction.reply(response).catch(() => {});
+      }
+    }
+  });
+
+  client.on(Events.Error, (error) => console.error("[Chryna] Discord client error:", error));
+  client.on(Events.Warn, (warning) => console.warn("[Chryna] Discord warning:", warning));
+
+  return client;
+}
+
+module.exports = { createBotClient, DEFAULT_PREFIX };
