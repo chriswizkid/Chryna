@@ -6,6 +6,7 @@ const {
 } = require("discord.js");
 const { getDatabase } = require("../database/mongo");
 const { prefixCommands, slashCommands } = require("./commands");
+const { attachInviteTracker } = require("../services/invite-tracker");
 
 const DEFAULT_PREFIX = "-";
 
@@ -148,6 +149,8 @@ function createBotClient() {
       }
     }
   });
+
+  attachInviteTracker(client);
 
   client.on(Events.Error, (error) => console.error("[Chryna] Discord client error:", error));
   client.on(Events.Warn, (warning) => console.warn("[Chryna] Discord warning:", warning));
