@@ -5,8 +5,6 @@ const MAX_TIMEOUT_MS = 28 * 24 * 60 * 60 * 1000;
 
 async function getTarget(context, optionName = "member") {
   if (context.interaction) {
-    const member = context.interaction.options.getMember(optionName);
-    if (member?.user) return member;
     const user = context.interaction.options.getUser(optionName);
     return user ? context.guild.members.fetch(user.id).catch(() => null) : null;
   }
