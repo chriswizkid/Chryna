@@ -38,7 +38,7 @@ function findViolation(message, settings) {
   if (emoji.enabled && countEmoji(content) > Number(emoji.max ?? 10)) return "Emoji spam";
 
   const spam = settings.spam || {};
-  if (spam.enabled || spam.duplicateEnabled) {
+  if (spam.enabled) {
     const key = message.guild.id + ":" + message.author.id;
     const now = Date.now();
     const windowMs = Math.max(2, Math.min(30, Number(spam.windowSeconds ?? 7))) * 1000;
