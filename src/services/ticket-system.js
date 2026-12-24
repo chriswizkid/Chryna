@@ -124,18 +124,29 @@ async function setupTicketSystem(interaction) {
   if (!channel || channel.type !== ChannelType.GuildText) return interaction.reply({ content: "Choose a text channel for the ticket panel.", ephemeral: true });
   if (category && category.type !== ChannelType.GuildCategory) return interaction.reply({ content: "The ticket category must be a category channel.", ephemeral: true });
   await interaction.deferReply({ ephemeral: true });
-  const p = await getPool().query(
-    "INSERT INTO ticket_panels (guild_id,name,mode,panel_channel_id,title,description,settings) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING *",
-    [interaction.guildId, "Support " + new Date().toISOString().slice(0, 10), mode, channel.id, title, description, JSON.stringify({ showTypeDescriptions: true })]
-  );
-  const panel = p.rows[0];
+  const db = await getPool().connect();
+  let panel;
   const starterTypes = mode === "single" ? DEFAULT_TYPES.slice(0, 1) : DEFAULT_TYPES;
-  for (let i = 0; i < starterTypes.length; i++) {
-    const t = starterTypes[i];
-    await getPool().query(
-      "INSERT INTO ticket_types (guild_id,panel_id,type_key,label,description,category_id,requirements,access_role_ids,mention_role_ids,permission_mode,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::text[],ARRAY[]::text[],'access',$9)",
-      [interaction.guildId, panel.panel_id, t[0], t[1], t[2], category ? category.id : null, JSON.stringify(t[3]), role ? [role.id] : [], i]
+  try {
+    await db.query("BEGIN");
+    const p = await db.query(
+      "INSERT INTO ticket_panels (guild_id,name,mode,panel_channel_id,title,description,settings) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING *",
+      [interaction.guildId, "Support " + new Date().toISOString().slice(0, 10), mode, channel.id, title, description, JSON.stringify({ showTypeDescriptions: true })]
     );
+    panel = p.rows[0];
+    for (let i = 0; i < starterTypes.length; i++) {
+      const t = starterTypes[i];
+      await db.query(
+        "INSERT INTO ticket_types (guild_id,panel_id,type_key,label,description,category_id,requirements,access_role_ids,mention_role_ids,permission_mode,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::text[],ARRAY[]::text[],'access',$9)",
+        [interaction.guildId, panel.panel_id, t[0], t[1], t[2], category ? category.id : null, JSON.stringify(t[3]), role ? [role.id] : [], i]
+      );
+    }
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    db.release();
   }
   await syncPanel(interaction.client, panel);
   return interaction.editReply(
