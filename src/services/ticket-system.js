@@ -251,6 +251,10 @@ async function submitQuestions(interaction, id, page) {
   if (!panel || !type) { await interaction.reply({ content: "This ticket type is no longer available.", ephemeral: true }); return; }
   await createTicket(interaction, panel, type, answers, id);
 }
+async function ticketsEnabled(guildId) {
+  const r = await getPool().query("SELECT modules FROM guild_configs WHERE guild_id=$1", [guildId]);
+  return r.rows[0]?.modules?.tickets !== false;
+}
 async function getTicket(id, guildId) {
   const r = await getPool().query("SELECT * FROM tickets WHERE id=$1 AND guild_id=$2", [id, guildId]);
   return r.rows[0] || null;
@@ -327,6 +331,10 @@ async function handleButton(interaction) {
   if (!interaction.isButton() || !interaction.customId.startsWith(P)) return false;
   const a = interaction.customId.slice(P.length).split(":");
   const action = a[0];
+  if (["open", "type", "accept"].includes(action) && !(await ticketsEnabled(interaction.guildId))) {
+    await interaction.reply({ content: "Ticket creation is disabled for this server.", ephemeral: true });
+    return true;
+  }
   if (action === "open" || action === "type") {
     if (action === "open" && !a[1]) {
       const legacy = await getPool().query("SELECT * FROM ticket_configs WHERE guild_id=$1 AND enabled=TRUE", [interaction.guildId]);
@@ -400,6 +408,10 @@ async function handleButton(interaction) {
 }
 async function handleSelect(interaction) {
   if (!interaction.isStringSelectMenu() || !interaction.customId.startsWith(P + "select:")) return false;
+  if (!(await ticketsEnabled(interaction.guildId))) {
+    await interaction.reply({ content: "Ticket creation is disabled for this server.", ephemeral: true });
+    return true;
+  }
   const panelId = interaction.customId.slice((P + "select:").length);
   const panel = await getPanel(panelId, interaction.guildId);
   const type = panel ? await getType(panelId, interaction.values[0], interaction.guildId) : null;
@@ -410,7 +422,14 @@ async function handleSelect(interaction) {
 async function handleModal(interaction) {
   if (!interaction.isModalSubmit() || !interaction.customId.startsWith(P)) return false;
   const a = interaction.customId.slice(P.length).split(":");
-  if (a[0] === "questions") { await submitQuestions(interaction, a[1], Number(a[2])); return true; }
+  if (a[0] === "questions") {
+    if (!(await ticketsEnabled(interaction.guildId))) {
+      await interaction.reply({ content: "Ticket creation is disabled for this server.", ephemeral: true });
+      return true;
+    }
+    await submitQuestions(interaction, a[1], Number(a[2]));
+    return true;
+  }
   if (a[0] === "close-reason") {
     const ticket = await getTicket(Number(a[1]), interaction.guildId);
     if (!ticket || ticket.status !== "open") { await interaction.reply({ content: "This ticket is no longer open.", ephemeral: true }); return true; }
