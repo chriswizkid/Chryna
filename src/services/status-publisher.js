@@ -76,8 +76,9 @@ function startStatusPublisher(client) {
     ]).catch((error) => console.error("[Chryna] Guild leave status update failed:", error.message));
   });
 
-  return async function stopStatusPublisher() {
+  return async function stopStatusPublisher(markOffline = true) {
     clearInterval(heartbeat);
+    if (!markOffline) return;
     await publish(client, "offline").catch((error) =>
       console.error("[Chryna] Could not mark bot offline:", error.message)
     );
