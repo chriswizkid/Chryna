@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "check": "node scripts/check-syntax.js && node scripts/check-commands.js",
+    "check": "node scripts/check-syntax.js && node scripts/check-commands.js && node scripts/check-ticket-policy.js",
     "migrate": "node scripts/migrate.js"
   },
   "engines": {
