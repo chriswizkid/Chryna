@@ -12,7 +12,7 @@ Create panels in the website ticket builder. Choose Single, Multiple or Selectiv
 
 Choose the panel channel, optional default ticket category, optional support access role, title and description. Multiple and Selective panels start with six types: General Support, Custom Role, Host Giveaway, Giveaway Prize Claim, Content Creator and Pro Player. Single starts with General Support only.
 
-The response includes a panel ID. Use `/ticket-panels` later to list panel IDs and sync errors.
+The website displays panel IDs, sync status and configuration errors in its ticket builder.
 
 ## Add and configure ticket types
 
