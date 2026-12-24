@@ -293,6 +293,18 @@ async function handleButton(interaction) {
   const a = interaction.customId.slice(P.length).split(":");
   const action = a[0];
   if (action === "open" || action === "type") {
+    if (action === "open" && !a[1]) {
+      const legacy = await getPool().query("SELECT * FROM ticket_configs WHERE guild_id=$1 AND enabled=TRUE", [interaction.guildId]);
+      const config = legacy.rows[0];
+      if (!config) { await interaction.reply({ content: "Tickets are not configured in this server.", ephemeral: true }); return true; }
+      const type = {
+        label: "General Support", type_key: "support", category_id: config.category_id,
+        access_role_ids: config.support_role_id ? [config.support_role_id] : [],
+        mention_role_ids: [], permission_mode: "access", ticket_type_id: null
+      };
+      await createTicket(interaction, { panel_id: null, color: 0x8174F2 }, type, {}, null);
+      return true;
+    }
     const panel = await getPanel(a[1], interaction.guildId);
     const typeId = a[2] || (await getTypes(a[1]))[0]?.ticket_type_id;
     const type = panel && typeId ? await getType(a[1], typeId, interaction.guildId) : null;
