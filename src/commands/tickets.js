@@ -244,4 +244,116 @@ module.exports = function registerTicketCommands(registerCommand) {
     }
   });
 
+  registerCommand({
+    name: "ticket-panel-edit",
+    description: "Edit a ticket panel's title, description, mode, colour or channel.",
+    category: "Tickets",
+    configureSlash: (builder) => builder
+      .addStringOption(panelIdOption)
+      .addStringOption((option) => option.setName("title").setDescription("New panel title").setMaxLength(100).setRequired(false))
+      .addStringOption((option) => option.setName("description").setDescription("New panel description").setMaxLength(1000).setRequired(false))
+      .addStringOption((option) => option.setName("mode").setDescription("Panel selection mode")
+        .addChoices({ name: "Single Ticket", value: "single" }, { name: "Multiple Tickets", value: "multiple" }, { name: "Selective Tickets", value: "selective" }).setRequired(false))
+      .addStringOption((option) => option.setName("color").setDescription("Hex colour without #, e.g. 8174F2").setMaxLength(6).setRequired(false))
+      .addChannelOption((option) => option.setName("panel_channel").setDescription("Move the published panel to another text channel").addChannelTypes(ChannelType.GuildText).setRequired(false)),
+    execute: async (context) => {
+      if (!requireManager(context)) return;
+      if (!context.interaction) return context.reply("Use /ticket-panel-edit to update a panel.");
+      const i = context.interaction;
+      const panelId = i.options.getString("panel_id").trim();
+      const title = i.options.getString("title");
+      const description = i.options.getString("description");
+      const mode = i.options.getString("mode");
+      const colorText = i.options.getString("color");
+      const nextChannel = i.options.getChannel("panel_channel");
+      if (![title, description, mode, colorText, nextChannel].some((value) => value !== null)) {
+        return context.reply({ content: "Provide at least one panel setting to change.", ephemeral: true });
+      }
+      let color;
+      if (colorText !== null) {
+        if (!/^[0-9a-fA-F]{6}$/.test(colorText)) return context.reply({ content: "Colour must be six hexadecimal characters, without #.", ephemeral: true });
+        color = parseInt(colorText, 16);
+      }
+      const current = await getPool().query("SELECT * FROM ticket_panels WHERE panel_id=$1 AND guild_id=$2", [panelId, i.guildId]);
+      if (!current.rowCount) return context.reply({ content: "Panel not found in this server.", ephemeral: true });
+      const panel = current.rows[0];
+      if (nextChannel && nextChannel.id !== panel.panel_channel_id && panel.panel_message_id) {
+        const oldChannel = await i.guild.channels.fetch(panel.panel_channel_id).catch(() => null);
+        const oldMessage = oldChannel?.isTextBased() ? await oldChannel.messages.fetch(panel.panel_message_id).catch(() => null) : null;
+        if (oldMessage) await oldMessage.edit({ content: "This ticket panel has moved and is no longer active.", components: [] }).catch(() => {});
+      }
+      await getPool().query(
+        "UPDATE ticket_panels SET title=$3,description=$4,mode=$5,color=$6,panel_channel_id=$7,panel_message_id=$8,updated_at=NOW() WHERE panel_id=$1 AND guild_id=$2",
+        [panelId, i.guildId, title ?? panel.title, description ?? panel.description, mode ?? panel.mode, color ?? panel.color,
+          nextChannel?.id ?? panel.panel_channel_id, nextChannel && nextChannel.id !== panel.panel_channel_id ? null : panel.panel_message_id]
+      );
+      await syncTicketPanels(i.client);
+      return context.reply({ content: "Ticket panel updated and queued for Discord sync.", ephemeral: true });
+    }
+  });
+
+  registerCommand({
+    name: "ticket-type-edit",
+    description: "Edit a ticket type's label, description, style or emoji.",
+    category: "Tickets",
+    configureSlash: (builder) => builder
+      .addStringOption(panelIdOption)
+      .addStringOption((option) => option.setName("type_key").setDescription("Ticket type key").setMaxLength(35).setRequired(true))
+      .addStringOption((option) => option.setName("label").setDescription("New button label").setMaxLength(80).setRequired(false))
+      .addStringOption((option) => option.setName("description").setDescription("New type description").setMaxLength(100).setRequired(false))
+      .addStringOption((option) => option.setName("button_style").setDescription("Button colour style")
+        .addChoices({ name: "Blue", value: "primary" }, { name: "Grey", value: "secondary" }, { name: "Green", value: "success" }, { name: "Red", value: "danger" }).setRequired(false))
+      .addStringOption((option) => option.setName("emoji").setDescription("Optional button emoji").setMaxLength(32).setRequired(false)),
+    execute: async (context) => {
+      if (!requireManager(context)) return;
+      if (!context.interaction) return context.reply("Use /ticket-type-edit to edit a ticket type.");
+      const i = context.interaction;
+      const panelId = i.options.getString("panel_id").trim();
+      const typeKey = i.options.getString("type_key").trim().toLowerCase();
+      const label = i.options.getString("label");
+      const description = i.options.getString("description");
+      const style = i.options.getString("button_style");
+      const emoji = i.options.getString("emoji");
+      if ([label, description, style, emoji].every((value) => value === null)) {
+        return context.reply({ content: "Provide at least one setting to change.", ephemeral: true });
+      }
+      const result = await getPool().query(
+        "UPDATE ticket_types SET label=COALESCE($4,label),description=COALESCE($5,description),button_style=COALESCE($6,button_style),emoji=COALESCE($7,emoji),updated_at=NOW() WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3 RETURNING label",
+        [i.guildId, panelId, typeKey, label, description, style, emoji]
+      );
+      if (!result.rowCount) return context.reply({ content: "Ticket type not found. Check the panel ID and type key.", ephemeral: true });
+      await syncTicketPanels(i.client);
+      return context.reply({ content: "Ticket type updated: **" + result.rows[0].label + "**.", ephemeral: true });
+    }
+  });
+
+  registerCommand({
+    name: "ticket-question-remove",
+    description: "Remove a question from a ticket type by its position.",
+    category: "Tickets",
+    configureSlash: (builder) => builder
+      .addStringOption(panelIdOption)
+      .addStringOption((option) => option.setName("type_key").setDescription("Ticket type key").setMaxLength(35).setRequired(true))
+      .addIntegerOption((option) => option.setName("position").setDescription("Question number to remove (1–12)").setMinValue(1).setMaxValue(12).setRequired(true)),
+    execute: async (context) => {
+      if (!requireManager(context)) return;
+      if (!context.interaction) return context.reply("Use /ticket-question-remove to remove a form question.");
+      const i = context.interaction;
+      const panelId = i.options.getString("panel_id").trim();
+      const typeKey = i.options.getString("type_key").trim().toLowerCase();
+      const position = i.options.getInteger("position") - 1;
+      const type = await getPool().query(
+        "SELECT ticket_type_id,questions FROM ticket_types WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3",
+        [i.guildId, panelId, typeKey]
+      );
+      if (!type.rowCount) return context.reply({ content: "Ticket type not found.", ephemeral: true });
+      const questions = Array.isArray(type.rows[0].questions) ? type.rows[0].questions : [];
+      if (position >= questions.length) return context.reply({ content: "There is no question at that position.", ephemeral: true });
+      const removed = questions.splice(position, 1)[0];
+      await getPool().query("UPDATE ticket_types SET questions=$2::jsonb,updated_at=NOW() WHERE ticket_type_id=$1", [type.rows[0].ticket_type_id, JSON.stringify(questions)]);
+      await syncTicketPanels(i.client);
+      return context.reply({ content: "Removed question: **" + String(removed.label || "Question").slice(0, 80) + "**. " + questions.length + "/12 questions remain.", ephemeral: true });
+    }
+  });
+
 };
