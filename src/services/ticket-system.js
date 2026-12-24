@@ -285,7 +285,7 @@ async function transcript(channel) {
     ([...m.attachments.values()].length ? " [Attachments: " + [...m.attachments.values()].map((a) => a.url).join(" ") + "]" : ""));
   const output = lines.join("\n");
   return {
-    content: (collected.length >= 5000 ? "[Transcript limited to the latest 5,000 messages.]\\n" : "") + output.slice(0, 500000),
+    content: (collected.length >= 5000 ? "[Transcript limited to the latest 5,000 messages.]\n" : "") + output.slice(0, 500000),
     count: ordered.length
   };
 }
