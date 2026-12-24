@@ -372,27 +372,39 @@ async function closeTicket(interaction, ticket, channel, reason) {
   else await channel.send({ content: "Ticket closed by " + interaction.user.toString() + ". Reason: " + reason, components: [controls(ticket.id, true)] });
   if (!transcriptEnabled || !transcriptData) return;
   const makeFile = () => new AttachmentBuilder(Buffer.from(transcriptData.content || "No messages captured.", "utf8"), { name: transcriptFileName });
+  let dmChannelId = null;
+  let dmMessageId = null;
   try {
-    await interaction.user.send({
-      content: "Transcript for ticket #" + ticket.ticket_number + " (" + interaction.guild.name + ").",
+    const dm = await interaction.user.send({
+      content: "Transcript for ticket #" + ticket.ticket_number + " (" + interaction.guild.name + "). This copy expires after 7 days.",
       files: [makeFile()],
       allowedMentions: { parse: [] }
     });
+    dmChannelId = dm.channelId;
+    dmMessageId = dm.id;
     await event(ticket.id, interaction.guildId, "transcript_dm_sent", interaction.user.id);
   } catch (error) {
     await event(ticket.id, interaction.guildId, "transcript_dm_failed", interaction.user.id, { error: String(error.message).slice(0, 300) });
   }
   const destinationId = panel.transcript_channel_mode === "none" ? null : panel.transcript_channel_id;
   const log = destinationId ? await interaction.guild.channels.fetch(destinationId).catch(() => null) : null;
+  let deliveryMessageId = null;
   if (log?.isTextBased() && log.isSendable()) {
-    await log.send({
-      content: "Transcript for ticket #" + ticket.ticket_number + ". Closed by " + interaction.user.tag + ". Reason: " + reason,
-      files: [makeFile()],
-      allowedMentions: { parse: [] }
-    }).catch(async (error) => {
+    try {
+      const posted = await log.send({
+        content: "Transcript for ticket #" + ticket.ticket_number + ". Closed by " + interaction.user.tag + ". This copy expires after 7 days. Reason: " + reason,
+        files: [makeFile()],
+        allowedMentions: { parse: [] }
+      });
+      deliveryMessageId = posted.id;
+    } catch (error) {
       await event(ticket.id, interaction.guildId, "transcript_channel_failed", interaction.user.id, { error: String(error.message).slice(0, 300) });
-    });
+    }
   }
+  await getPool().query(
+    "UPDATE ticket_transcripts SET dm_channel_id=$2,dm_message_id=$3,delivery_channel_id=$4,delivery_message_id=$5 WHERE ticket_id=$1",
+    [ticket.id, dmChannelId, dmMessageId, destinationId, deliveryMessageId]
+  );
 }
 async function handleButton(interaction) {
   if (!interaction.isButton() || !interaction.customId.startsWith(P)) return false;
