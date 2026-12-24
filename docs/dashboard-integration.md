@@ -84,7 +84,7 @@ Requirements are displayed before the user continues and must be acknowledged. R
 
 ### Ticket lifecycle
 
-The bot supports create, claim, close-with-required-reason, reopen and staff delete. Closing captures up to the latest 100 channel messages into ticket_transcripts, records ticket_events and posts a text transcript to the configured log channel when one is set. Transcript retention and access must be exposed to authorised staff only.
+The bot supports create, claim, close-with-required-reason, reopen and staff delete. Closing paginates and captures up to the latest 5,000 channel messages into ticket_transcripts (with a 500,000-character storage cap), records ticket_events and posts a text transcript to the configured log channel when one is set. The bot also adds a clear notice when the 5,000-message limit is reached. Transcript retention and access must be exposed to authorised staff only.
 
 The website must be able to create/edit multiple panels and types by writing the same tables. After changing a type, update its parent ticket_panels.updated_at so the bot's panel synchronizer edits the Discord panel. The bot records panel sync errors in ticket_panels.sync_error and successful sync time in last_synced_at.
 
