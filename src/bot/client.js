@@ -13,11 +13,20 @@ const { attachTicketSystem } = require("../services/ticket-system");
 
 const DEFAULT_PREFIX = "-";
 
+const MODULE_KEYS = Object.freeze({
+  "General": "general",
+  "Fun & Social": "fun_social",
+  "Moderation": "moderation",
+  "Member Management": "member_management",
+  "Utility": "utility",
+  "Server Information": "server_information",
+  "Server Management": "server_management",
+  "Server Settings": "server_settings",
+  "Tickets": "tickets"
+});
+
 function isModuleEnabled(config, command) {
-  const moduleKey = String(command.category || "General")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+  const moduleKey = MODULE_KEYS[command.category] || "general";
   return config?.modules?.[moduleKey] !== false;
 }
 
@@ -184,4 +193,4 @@ function createBotClient() {
   return client;
 }
 
-module.exports = { createBotClient, DEFAULT_PREFIX };
+module.exports = { createBotClient, DEFAULT_PREFIX, MODULE_KEYS };
