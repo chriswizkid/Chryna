@@ -1,5 +1,5 @@
 const { PermissionsBitField, ChannelType } = require("discord.js");
-const { getDatabase } = require("../database/mongo");
+const { getDatabase } = require("../database/postgres");
 
 function hasManageServer(context) {
   return context.interaction
@@ -48,9 +48,11 @@ function registerServerSettingsCommands(registerCommand) {
           { guildId: context.guild.id },
           {
             $set: {
-              [type + ".enabled"]: true,
-              [type + ".channelId"]: channel.id,
-              [type + ".message"]: fallback
+              [type]: {
+                enabled: true,
+                channelId: channel.id,
+                message: fallback
+              }
             },
             $setOnInsert: {
               guildId: context.guild.id,
