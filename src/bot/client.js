@@ -11,6 +11,14 @@ const { attachMessageCache, handleAfkMessage } = require("../services/message-ca
 
 const DEFAULT_PREFIX = "-";
 
+function isModuleEnabled(config, command) {
+  const moduleKey = String(command.category || "General")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return config?.modules?.[moduleKey] !== false;
+}
+
 async function ensureGuildConfig(guildId) {
   await getDatabase().collection("guild_configs").updateOne(
     { guildId },
@@ -88,6 +96,10 @@ function createBotClient() {
       const [name, ...args] = input.split(/\s+/);
       const command = prefixCommands.get(name.toLowerCase());
       if (!command) return;
+      if (!isModuleEnabled(config, command)) {
+        await message.reply("That feature is currently disabled for this server.");
+        return;
+      }
 
       await getDatabase().collection("command_usage").insertOne({
         guildId: message.guild.id,
@@ -124,6 +136,10 @@ function createBotClient() {
       const config = await getDatabase().collection("guild_configs").findOne({
         guildId: interaction.guildId
       });
+      if (!isModuleEnabled(config, command)) {
+        await interaction.reply({ content: "That feature is currently disabled for this server.", ephemeral: true });
+        return;
+      }
 
       await getDatabase().collection("command_usage").insertOne({
         guildId: interaction.guildId,
