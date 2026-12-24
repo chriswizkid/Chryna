@@ -115,3 +115,16 @@ ALTER TABLE tickets
 ALTER TABLE ticket_panels
   ADD COLUMN IF NOT EXISTS last_synced_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS sync_error TEXT;
+
+CREATE OR REPLACE FUNCTION touch_ticket_panel_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+  UPDATE ticket_panels SET updated_at = NOW() WHERE panel_id = COALESCE(NEW.panel_id, OLD.panel_id);
+  RETURN COALESCE(NEW, OLD);
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS ticket_types_touch_panel ON ticket_types;
+CREATE TRIGGER ticket_types_touch_panel
+AFTER INSERT OR UPDATE OR DELETE ON ticket_types
+FOR EACH ROW EXECUTE FUNCTION touch_ticket_panel_updated_at();
