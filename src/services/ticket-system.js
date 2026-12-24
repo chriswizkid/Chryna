@@ -350,7 +350,8 @@ async function handleButton(interaction) {
     const r = await getPool().query("UPDATE tickets SET assigned_staff_id=$1 WHERE id=$2 AND guild_id=$3 AND status='open' AND assigned_staff_id IS NULL RETURNING id", [interaction.user.id, ticket.id, interaction.guildId]);
     if (!r.rowCount) { await interaction.reply({ content: "This ticket is already claimed or closed.", ephemeral: true }); return true; }
     await event(ticket.id, interaction.guildId, "claimed", interaction.user.id);
-    await interaction.reply({ content: "Ticket claimed by " + interaction.user.toString() + ".", allowedMentions: { users: [interaction.user.id] } }); return true;
+    await channel.send({ content: "This ticket has been claimed by " + interaction.user.toString() + ".", allowedMentions: { users: [interaction.user.id], parse: [] } });
+    await interaction.reply({ content: "Ticket claimed successfully.", ephemeral: true }); return true;
   }
   if (action === "reopen") {
     if (!staff && ticket.creator_id !== interaction.user.id) { await interaction.reply({ content: "Only the opener or authorised staff can reopen this ticket.", ephemeral: true }); return true; }
