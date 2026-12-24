@@ -263,12 +263,31 @@ async function isStaff(interaction, ticket) {
   return Boolean(r.rows[0]?.support_role_id && interaction.member?.roles?.cache?.has(r.rows[0].support_role_id));
 }
 async function transcript(channel) {
-  const result = await channel.messages.fetch({ limit: 100 });
-  const ordered = [...result.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+  const collected = [];
+  let before;
+  while (collected.length < 5000) {
+    const batch = await channel.messages.fetch({
+      limit: Math.min(100, 5000 - collected.length),
+      ...(before ? { before } : {})
+    });
+    if (!batch.size) break;
+    const page = [...batch.values()];
+    collected.push(...page);
+    const oldest = page.reduce((current, message) =>
+      !current || message.createdTimestamp < current.createdTimestamp ? message : current, null);
+    if (!oldest || oldest.id === before) break;
+    before = oldest.id;
+    if (batch.size < 100) break;
+  }
+  const ordered = collected.sort((a, b) => a.createdTimestamp - b.createdTimestamp);
   const lines = ordered.map((m) => "[" + new Date(m.createdTimestamp).toISOString() + "] " +
     (m.author ? m.author.tag + " (" + m.author.id + ")" : "Unknown") + ": " + (m.content || "") +
     ([...m.attachments.values()].length ? " [Attachments: " + [...m.attachments.values()].map((a) => a.url).join(" ") + "]" : ""));
-  return { content: lines.join("\n").slice(0, 150000), count: ordered.length };
+  const output = lines.join("\n");
+  return {
+    content: (collected.length >= 5000 ? "[Transcript limited to the latest 5,000 messages.]\\n" : "") + output.slice(0, 500000),
+    count: ordered.length
+  };
 }
 async function closeTicket(interaction, ticket, channel, reason) {
   const t = await transcript(channel);
