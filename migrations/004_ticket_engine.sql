@@ -93,3 +93,18 @@ CREATE INDEX IF NOT EXISTS ticket_transcripts_guild_created_idx
 
 ALTER TABLE ticket_panels
   ADD CONSTRAINT ticket_panels_color_range CHECK (color BETWEEN 0 AND 16777215);
+
+CREATE TABLE IF NOT EXISTS ticket_drafts (
+  draft_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  guild_id TEXT NOT NULL,
+  panel_id UUID NOT NULL,
+  ticket_type_id UUID NOT NULL,
+  user_id TEXT NOT NULL,
+  answers JSONB NOT NULL DEFAULT '{}'::jsonb,
+  current_page INTEGER NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '30 minutes',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  FOREIGN KEY (guild_id, panel_id) REFERENCES ticket_panels (guild_id, panel_id) ON DELETE CASCADE,
+  FOREIGN KEY (ticket_type_id) REFERENCES ticket_types (ticket_type_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ticket_drafts_expiry_idx ON ticket_drafts (expires_at);
