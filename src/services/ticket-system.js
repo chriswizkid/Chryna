@@ -514,6 +514,33 @@ async function handleModal(interaction) {
   }
   return false;
 }
+async function purgeExpiredTicketTranscripts(client) {
+  try {
+    const expired = await getPool().query(
+      "SELECT ticket_id,guild_id,dm_channel_id,dm_message_id,delivery_channel_id,delivery_message_id FROM ticket_transcripts WHERE expires_at<=NOW() AND expired_at IS NULL ORDER BY expires_at LIMIT 100"
+    );
+    for (const row of expired.rows) {
+      for (const [channelId, messageId] of [
+        [row.dm_channel_id, row.dm_message_id],
+        [row.delivery_channel_id, row.delivery_message_id]
+      ]) {
+        if (!channelId || !messageId) continue;
+        const channel = await client.channels.fetch(channelId).catch(() => null);
+        if (!channel || !channel.isTextBased()) continue;
+        const message = await channel.messages.fetch(messageId).catch(() => null);
+        if (message && message.author?.id === client.user.id) {
+          await message.delete().catch(() => {});
+        }
+      }
+      await getPool().query(
+        "UPDATE ticket_transcripts SET content=NULL,expired_at=NOW(),dm_channel_id=NULL,dm_message_id=NULL,delivery_message_id=NULL WHERE ticket_id=$1 AND expired_at IS NULL",
+        [row.ticket_id]
+      );
+    }
+  } catch (error) {
+    console.error("[Chryna] Transcript retention cleanup failed:", error.message);
+  }
+}
 function attachTicketSystem(client) {
   client.on("interactionCreate", async (interaction) => {
     try {
@@ -527,8 +554,11 @@ function attachTicketSystem(client) {
     }
   });
   const sync = () => void syncTicketPanels(client);
-  client.once("ready", sync);
+  const cleanup = () => void purgeExpiredTicketTranscripts(client);
+  client.once("ready", () => { sync(); cleanup(); });
   const timer = setInterval(sync, 15000);
+  const retentionTimer = setInterval(cleanup, 6 * 60 * 60 * 1000);
   if (timer.unref) timer.unref();
+  if (retentionTimer.unref) retentionTimer.unref();
 }
 module.exports = { setupTicketSystem, attachTicketSystem, syncTicketPanels, DEFAULT_TYPES };
