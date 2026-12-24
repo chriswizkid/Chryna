@@ -194,4 +194,54 @@ module.exports = function registerTicketCommands(registerCommand) {
     }
   });
 
+  registerCommand({
+    name: "ticket-type-requirements",
+    description: "Set the requirements shown before a member opens this ticket type.",
+    category: "Tickets",
+    configureSlash: (builder) => builder
+      .addStringOption(panelIdOption)
+      .addStringOption((option) => option.setName("type_key").setDescription("Ticket type key").setMaxLength(35).setRequired(true))
+      .addStringOption((option) => option.setName("requirements").setDescription("Requirements or eligibility details").setMaxLength(1000).setRequired(true)),
+    execute: async (context) => {
+      if (!requireManager(context)) return;
+      if (!context.interaction) return context.reply("Use /ticket-type-requirements to configure eligibility details.");
+      const i = context.interaction;
+      const panelId = i.options.getString("panel_id").trim();
+      const typeKey = i.options.getString("type_key").trim().toLowerCase();
+      const requirements = i.options.getString("requirements").trim();
+      const result = await getPool().query(
+        "UPDATE ticket_types SET requirements=$4::jsonb,updated_at=NOW() WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3 RETURNING label",
+        [i.guildId, panelId, typeKey, JSON.stringify({ text: requirements })]
+      );
+      if (!result.rowCount) return context.reply({ content: "Ticket type not found. Check the panel ID and type key.", ephemeral: true });
+      await syncTicketPanels(i.client);
+      return context.reply({ content: "Requirements updated for **" + result.rows[0].label + "**.", ephemeral: true });
+    }
+  });
+
+  registerCommand({
+    name: "ticket-type-toggle",
+    description: "Enable or disable a ticket type on a panel.",
+    category: "Tickets",
+    configureSlash: (builder) => builder
+      .addStringOption(panelIdOption)
+      .addStringOption((option) => option.setName("type_key").setDescription("Ticket type key").setMaxLength(35).setRequired(true))
+      .addBooleanOption((option) => option.setName("enabled").setDescription("Should members be able to select this type?").setRequired(true)),
+    execute: async (context) => {
+      if (!requireManager(context)) return;
+      if (!context.interaction) return context.reply("Use /ticket-type-toggle to enable or disable a type.");
+      const i = context.interaction;
+      const panelId = i.options.getString("panel_id").trim();
+      const typeKey = i.options.getString("type_key").trim().toLowerCase();
+      const enabled = i.options.getBoolean("enabled");
+      const result = await getPool().query(
+        "UPDATE ticket_types SET enabled=$4,updated_at=NOW() WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3 RETURNING label",
+        [i.guildId, panelId, typeKey, enabled]
+      );
+      if (!result.rowCount) return context.reply({ content: "Ticket type not found. Check the panel ID and type key.", ephemeral: true });
+      await syncTicketPanels(i.client);
+      return context.reply({ content: "**" + result.rows[0].label + "** is now " + (enabled ? "enabled." : "disabled."), ephemeral: true });
+    }
+  });
+
 };
