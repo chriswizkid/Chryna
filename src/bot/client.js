@@ -10,6 +10,8 @@ const { attachInviteTracker } = require("../services/invite-tracker");
 const { attachMessageCache, handleAfkMessage } = require("../services/message-cache");
 const { attachAuditLogger } = require("../services/audit-logger");
 const { attachAutoMod } = require("../services/automod");
+const { attachRoleAutomation } = require("../services/role-automation");
+const { runCustomCommand } = require("../services/custom-commands");
 const { attachTicketSystem } = require("../services/ticket-system");
 
 const DEFAULT_PREFIX = "-";
@@ -108,7 +110,10 @@ function createBotClient() {
 
       const [name, ...args] = input.split(/\s+/);
       const command = prefixCommands.get(name.toLowerCase());
-      if (!command) return;
+      if (!command) {
+        await runCustomCommand(message, input, prefix);
+        return;
+      }
       if (!isModuleEnabled(config, command)) {
         await message.reply("That feature is currently disabled for this server.");
         return;
@@ -187,6 +192,7 @@ function createBotClient() {
   attachMessageCache(client);
   attachAuditLogger(client);
   attachAutoMod(client);
+  attachRoleAutomation(client);
   attachTicketSystem(client);
 
   client.on(Events.Error, (error) => console.error("[Chryna] Discord client error:", error));
