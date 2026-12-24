@@ -46,6 +46,7 @@ function createBotClient() {
       GatewayIntentBits.GuildMembers,
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.GuildInvites,
+      GatewayIntentBits.GuildModeration,
       GatewayIntentBits.MessageContent
     ],
     partials: [Partials.Channel, Partials.Message, Partials.User, Partials.GuildMember]
