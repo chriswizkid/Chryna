@@ -137,7 +137,9 @@ async function setupTicketSystem(interaction) {
 }
 async function allocateNumber(guildId) {
   const r = await getPool().query(
-    "INSERT INTO ticket_sequences (guild_id,next_ticket_number) VALUES ($1,1) ON CONFLICT (guild_id) DO UPDATE SET next_ticket_number=ticket_sequences.next_ticket_number+1,updated_at=NOW() RETURNING next_ticket_number",
+    "INSERT INTO ticket_sequences (guild_id,next_ticket_number) VALUES ($1,COALESCE((SELECT MAX(ticket_number) FROM tickets WHERE guild_id=$1),0)+1) " +
+    "ON CONFLICT (guild_id) DO UPDATE SET next_ticket_number=GREATEST(ticket_sequences.next_ticket_number+1,COALESCE((SELECT MAX(ticket_number) FROM tickets WHERE guild_id=$1),0)+1),updated_at=NOW() " +
+    "RETURNING next_ticket_number",
     [guildId]
   );
   return r.rows[0].next_ticket_number;
