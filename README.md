@@ -1,27 +1,27 @@
 # Chryna Bot
 
-Chryna is a multi-server Discord bot. This repository contains the bot runtime; the website dashboard will be built separately and connected to the bot through authenticated backend APIs after the bot features are complete.
+Chryna is a public, multi-server Discord bot. Each server's configuration and activity is isolated by its Discord guild ID. The bot runtime is a persistent Node.js process; the companion Next.js website runs separately and will use the same Neon PostgreSQL database through server-side APIs.
 
 ## Requirements
 
 - Node.js 20 or newer
 - A Discord application and bot token
-- A MongoDB database
+- A Neon PostgreSQL database
 
 ## Local setup
 
 1. Clone this repository.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env`.
-4. Fill in the Discord token, application client ID, and MongoDB URI.
-5. Add exactly three comma-separated Discord user IDs to `CHRYNA_OWNER_IDS` before production deployment.
+4. Set `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, and `DATABASE_URL`. Use the Neon pooled connection string for the running bot.
+5. Set exactly three comma-separated Discord user IDs in `CHRYNA_OWNER_IDS` before production deployment.
 6. In the Discord Developer Portal, enable the privileged Server Members and Message Content intents.
-7. Invite the bot with the permissions needed by the features you enable. Invite tracking needs the bot to be able to fetch server invites (Manage Server permission).
+7. Invite Chryna with the permissions required by the features you enable. Invite tracking requires permission to fetch server invites (Manage Server).
 8. Run `npm run check`, then `npm start`.
 
 The default prefix is `-`. Prefix settings are stored separately for each server.
 
-Never commit `.env`, bot tokens, webhook tokens, encryption keys, or database credentials.
+Never commit `.env`, bot tokens, OAuth secrets, webhook tokens, encryption keys, or database credentials. The website must use its own server-side environment variables and must never expose these values to the browser.
 
 ## Current bot modules
 
@@ -29,25 +29,23 @@ Never commit `.env`, bot tokens, webhook tokens, encryption keys, or database cr
 - Moderation: warn, unwarn, warnings, mute/timeout, unmute/untimeout, kick, ban, unban, and staff activity summaries.
 - Member Management: role assignment, nickname changes, member profile and role information.
 - Utility: AFK, server information, slowmode, channel lock/unlock, purge, deleted-message snipe, and edited-message history.
-- Server Settings: per-server prefix, welcome channel and goodbye channel.
+- Server Settings: per-server prefix, welcome channel, and goodbye channel.
 - Invite Tracking: per-server invite snapshots and inviter statistics where Discord permissions allow invite fetching.
 
 ## Architecture
 
 - `src/config`: validated environment configuration.
-- `src/database`: MongoDB connection and persistence.
+- `src/database/postgres.js`: Neon/PostgreSQL connection and persistence adapter.
 - `src/bot`: Discord client and command registry.
 - `src/commands`: modular built-in command groups.
-- `src/services`: invite tracking, welcome/goodbye delivery, message history, AFK and runtime lock.
-- `src/api`: reserved for the authenticated website-to-bot API.
+- `src/services`: invite tracking, welcome/goodbye delivery, message history, AFK, and runtime lock.
+- `migrations`: versioned PostgreSQL schema migrations.
 
-Guild configuration and records are always scoped by Discord guild ID. A server's settings or records must never leak into another server.
+Guild configuration and records are always scoped by Discord guild ID. A server's settings or records must never leak into another server. The runtime uses a PostgreSQL lease so a second bot process cannot start alongside the active instance.
 
-A MongoDB lease prevents multiple copies of the same bot runtime from running at once. GitHub Actions runs a JavaScript syntax check on every push and pull request.
+## Development status
 
-## Remaining build stages
-
-The bot migration is still in progress. Ticket panels and ticket lifecycle, webhook management and scheduling, configurable audit logs, and the authenticated website API still need to be implemented and tested before the website dashboard is connected.
+The Neon migration is being developed on the `neon-migration` GitHub branch and a separate Neon development branch. The migration has not been applied to production. No MongoDB data has been copied. The ticket lifecycle, webhook management/scheduling, configurable audit logs, and authenticated website API still require implementation and end-to-end testing before release.
 
 ## Migration policy
 
