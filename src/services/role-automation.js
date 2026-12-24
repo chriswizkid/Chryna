@@ -32,7 +32,7 @@ async function assignConfiguredRole(member, roleId, reason) {
 }
 
 async function handleBoostMessage(message) {
-  const boostTypes = new Set([8, 9, 10, 11]);
+  const boostTypes = new Set([8]);
   if (!message.guild || !boostTypes.has(message.type) || !message.author || message.author.bot) return;
   const result = await getPool().query(
     "INSERT INTO member_boost_events (guild_id,user_id,boost_count,last_boost_at) VALUES ($1,$2,1,NOW()) " +
