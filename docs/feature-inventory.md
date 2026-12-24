@@ -32,7 +32,7 @@ The bot registers 42 global slash commands and also exposes prefix commands wher
 | `ChannelCreate` / `ChannelDelete` | Logs channel creation/deletion | `guild_configs.audit_logs` | Logging event toggles |
 | `RoleCreate` / `RoleDelete` | Logs role creation/deletion | `guild_configs.audit_logs` | Logging event toggles |
 | `GuildBanAdd` / `GuildBanRemove` | Logs ban/unban events | `guild_configs.audit_logs` | Logging event toggles |
-| Ticket `interactionCreate` | Opens, claims, closes with reason, reopens and staff-deletes tickets; collects multi-page questions and stores transcripts/events | `ticket_panels`, `ticket_types`, `tickets`, `ticket_sequences`, `ticket_drafts`, `ticket_events`, `ticket_transcripts` | Ticket builder, ticket list, staff activity and transcript manager |
+| Ticket `interactionCreate` | Opens, claims, closes with reason and staff-deletes tickets; collects multi-page questions and stores optional transcripts/events | `ticket_panels`, `ticket_types`, `tickets`, `ticket_sequences`, `ticket_drafts`, `ticket_events`, `ticket_transcripts` | Ticket builder, ticket list, staff activity and transcript manager |
 
 ## Configuration and persistence currently present
 
