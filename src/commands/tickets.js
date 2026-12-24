@@ -112,7 +112,7 @@ module.exports = function registerTicketCommands(registerCommand) {
         [i.guildId, panelId, typeKey, label, description, category?.id || null, role ? [role.id] : [], mentionRole ? [mentionRole.id] : [], permissionMode]
       );
       await syncTicketPanels(i.client);
-      return context.reply({ content: `Added **${label}** to the panel. It will appear in the published panel after sync.`, ephemeral: true });
+      return context.reply({ content: `Added **${label}** (type key: ${typeKey}) to the panel. It will appear in the published panel after sync.`, ephemeral: true });
     }
   });
 
@@ -149,4 +149,49 @@ module.exports = function registerTicketCommands(registerCommand) {
       return context.reply({ content: `Added question ${questions.length}/12 to **${typeKey}**.`, ephemeral: true });
     }
   });
+  registerCommand({
+    name: "ticket-panel-toggle",
+    description: "Enable or disable a published ticket panel.",
+    category: "Tickets",
+    configureSlash: (builder) => builder
+      .addStringOption(panelIdOption)
+      .addBooleanOption((option) => option.setName("enabled").setDescription("Should members be able to open tickets from this panel?").setRequired(true)),
+    execute: async (context) => {
+      if (!requireManager(context)) return;
+      if (!context.interaction) return context.reply("Use /ticket-panel-toggle to enable or disable a panel.");
+      const i = context.interaction;
+      const panelId = i.options.getString("panel_id").trim();
+      const enabled = i.options.getBoolean("enabled");
+      const result = await getPool().query(
+        "UPDATE ticket_panels SET enabled=$3,updated_at=NOW() WHERE panel_id=$1 AND guild_id=$2 RETURNING panel_id",
+        [panelId, i.guildId, enabled]
+      );
+      if (!result.rowCount) return context.reply({ content: "Panel not found in this server. Run /ticket-panels to check its ID.", ephemeral: true });
+      await syncTicketPanels(i.client);
+      return context.reply({ content: "Ticket panel " + (enabled ? "enabled" : "disabled") + ". The published message will sync shortly.", ephemeral: true });
+    }
+  });
+
+  registerCommand({
+    name: "ticket-panel-logs",
+    description: "Set the channel where closed-ticket transcripts are delivered.",
+    category: "Tickets",
+    configureSlash: (builder) => builder
+      .addStringOption(panelIdOption)
+      .addChannelOption((option) => option.setName("channel").setDescription("Transcript log channel").addChannelTypes(ChannelType.GuildText).setRequired(true)),
+    execute: async (context) => {
+      if (!requireManager(context)) return;
+      if (!context.interaction) return context.reply("Use /ticket-panel-logs to configure transcript delivery.");
+      const i = context.interaction;
+      const panelId = i.options.getString("panel_id").trim();
+      const channel = i.options.getChannel("channel");
+      const result = await getPool().query(
+        "UPDATE ticket_panels SET log_channel_id=$3,updated_at=NOW() WHERE panel_id=$1 AND guild_id=$2 RETURNING panel_id",
+        [panelId, i.guildId, channel.id]
+      );
+      if (!result.rowCount) return context.reply({ content: "Panel not found in this server. Run /ticket-panels to check its ID.", ephemeral: true });
+      return context.reply({ content: "Closed-ticket transcripts will be delivered to " + channel.toString() + ".", ephemeral: true });
+    }
+  });
+
 };
