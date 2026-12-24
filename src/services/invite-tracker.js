@@ -14,8 +14,17 @@ function serialiseGuild(guildId, task) {
   });
 }
 
+async function inviteTrackingEnabled(guildId) {
+  const config = await getDatabase().collection("guild_configs").findOne({ guildId });
+  return Boolean(config?.inviteTracking?.enabled);
+}
+
 async function refreshSnapshot(guild) {
   try {
+    if (!(await inviteTrackingEnabled(guild.id))) {
+      snapshots.delete(guild.id);
+      return;
+    }
     const invites = await guild.invites.fetch();
     snapshots.set(guild.id, new Map(invites.map((invite) => [invite.code, invite.uses || 0])));
   } catch (error) {
@@ -35,9 +44,9 @@ function attachInviteTracker(client) {
 
   client.on(Events.InviteCreate, (invite) => {
     if (!invite.guild) return;
-    const current = snapshots.get(invite.guild.id) || new Map();
+    const current = snapshots.get(invite.guild.id);
+    if (!current) return;
     current.set(invite.code, invite.uses || 0);
-    snapshots.set(invite.guild.id, current);
   });
 
   client.on(Events.InviteDelete, (invite) => {
@@ -47,49 +56,53 @@ function attachInviteTracker(client) {
 
   client.on(Events.GuildMemberAdd, (member) => {
     void serialiseGuild(member.guild.id, async () => {
-      const guild = member.guild;
-      const previous = snapshots.get(guild.id);
       let inviterId = null;
+      if (await inviteTrackingEnabled(member.guild.id)) {
+        const previous = snapshots.get(member.guild.id);
+        try {
+          const currentInvites = await member.guild.invites.fetch();
+          const usedInvite = previous
+            ? currentInvites.find((invite) => (invite.uses || 0) > (previous.get(invite.code) || 0))
+            : null;
+          inviterId = usedInvite?.inviter?.id || null;
+          snapshots.set(member.guild.id, new Map(currentInvites.map((invite) => [invite.code, invite.uses || 0])));
+        } catch (error) {
+          console.warn("[Chryna] Could not identify the invite used in " + member.guild.id + ":", error.message);
+        }
 
-      try {
-        const currentInvites = await guild.invites.fetch();
-        const usedInvite = previous
-          ? currentInvites.find((invite) => (invite.uses || 0) > (previous.get(invite.code) || 0))
-          : null;
-        inviterId = usedInvite?.inviter?.id || null;
-        snapshots.set(guild.id, new Map(currentInvites.map((invite) => [invite.code, invite.uses || 0])));
-      } catch (error) {
-        console.warn("[Chryna] Could not identify the invite used in " + guild.id + ":", error.message);
+        await getDatabase().collection("invite_events").updateOne(
+          { guildId: member.guild.id, memberId: member.id },
+          {
+            $set: {
+              guildId: member.guild.id,
+              memberId: member.id,
+              inviterId,
+              isBot: member.user.bot,
+              joinedAt: new Date(),
+              leftAt: null
+            }
+          },
+          { upsert: true }
+        );
       }
-
-      await getDatabase().collection("invite_events").updateOne(
-        { guildId: guild.id, memberId: member.id },
-        {
-          $set: {
-            guildId: guild.id,
-            memberId: member.id,
-            inviterId,
-            isBot: member.user.bot,
-            joinedAt: new Date(),
-            leftAt: null
-          }
-        },
-        { upsert: true }
-      );
       await sendMemberMessage(member, "welcome", inviterId);
-    }).catch((error) => console.error("[Chryna] Invite join tracking failed:", error));
+    }).catch((error) => console.error("[Chryna] Member join processing failed:", error));
   });
 
   client.on(Events.GuildMemberRemove, (member) => {
     void (async () => {
-      const collection = getDatabase().collection("invite_events");
-      const record = await collection.findOne({ guildId: member.guild.id, memberId: member.id });
-      await sendMemberMessage(member, "goodbye", record?.inviterId || null);
-      await collection.updateOne(
-        { guildId: member.guild.id, memberId: member.id },
-        { $set: { leftAt: new Date() } }
-      );
-    })().catch((error) => console.error("[Chryna] Invite leave tracking failed:", error));
+      let inviterId = null;
+      if (await inviteTrackingEnabled(member.guild.id)) {
+        const collection = getDatabase().collection("invite_events");
+        const record = await collection.findOne({ guildId: member.guild.id, memberId: member.id });
+        inviterId = record?.inviterId || null;
+        await collection.updateOne(
+          { guildId: member.guild.id, memberId: member.id },
+          { $set: { leftAt: new Date() } }
+        );
+      }
+      await sendMemberMessage(member, "goodbye", inviterId);
+    })().catch((error) => console.error("[Chryna] Member leave processing failed:", error));
   });
 }
 
