@@ -104,6 +104,8 @@ module.exports = function registerTicketCommands(registerCommand) {
       const panel = await getPool().query("SELECT panel_id,mode FROM ticket_panels WHERE panel_id=$1 AND guild_id=$2", [panelId, i.guildId]);
       if (!panel.rowCount) return context.reply({ content: "That panel ID does not belong to this server. Run /ticket-panels to check it.", ephemeral: true });
       if (panel.rows[0].mode === "single") return context.reply({ content: "Single-ticket panels contain exactly one ticket type. Create a Multiple or Selective panel to add more types.", ephemeral: true });
+      const activeTypes = await getPool().query("SELECT COUNT(*)::int AS count FROM ticket_types WHERE panel_id=$1 AND enabled=TRUE", [panelId]);
+      if (activeTypes.rows[0].count >= 25) return context.reply({ content: "Discord panels support up to 25 active ticket types. Disable one before adding another.", ephemeral: true });
       const typeKey = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 35) || "ticket-type";
       const duplicate = await getPool().query("SELECT 1 FROM ticket_types WHERE panel_id=$1 AND type_key=$2", [panelId, typeKey]);
       if (duplicate.rowCount) return context.reply({ content: "A ticket type with a similar name already exists in this panel.", ephemeral: true });
@@ -238,6 +240,19 @@ module.exports = function registerTicketCommands(registerCommand) {
       const panelId = i.options.getString("panel_id").trim();
       const typeKey = i.options.getString("type_key").trim().toLowerCase();
       const enabled = i.options.getBoolean("enabled");
+      const panel = await getPool().query("SELECT mode FROM ticket_panels WHERE panel_id=$1 AND guild_id=$2", [panelId, i.guildId]);
+      if (!panel.rowCount) return context.reply({ content: "Panel not found in this server.", ephemeral: true });
+      if (enabled) {
+        const type = await getPool().query("SELECT ticket_type_id FROM ticket_types WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3", [i.guildId, panelId, typeKey]);
+        if (!type.rowCount) return context.reply({ content: "Ticket type not found. Check the panel ID and type key.", ephemeral: true });
+        const active = await getPool().query("SELECT COUNT(*)::int AS count FROM ticket_types WHERE panel_id=$1 AND enabled=TRUE AND ticket_type_id<>$2", [panelId, type.rows[0].ticket_type_id]);
+        if (panel.rows[0].mode === "single" && active.rows[0].count > 0) {
+          return context.reply({ content: "Single-ticket panels can have only one enabled type. Disable the current type first.", ephemeral: true });
+        }
+        if (panel.rows[0].mode !== "single" && active.rows[0].count >= 25) {
+          return context.reply({ content: "Discord panels support up to 25 active ticket types. Disable one first.", ephemeral: true });
+        }
+      }
       const result = await getPool().query(
         "UPDATE ticket_types SET enabled=$4,updated_at=NOW() WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3 RETURNING label",
         [i.guildId, panelId, typeKey, enabled]
