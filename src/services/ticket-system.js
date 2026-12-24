@@ -439,7 +439,7 @@ async function handleButton(interaction) {
   if (action === "close") {
     const ticket = await getTicket(Number(a[1]), interaction.guildId);
     if (!ticket || ticket.status !== "open") { await interaction.reply({ content: "This ticket is not open.", ephemeral: true }); return true; }
-    if (!(await isStaff(interaction, ticket)) && ticket.creator_id !== interaction.user.id) { await interaction.reply({ content: "Only the opener or authorised staff can close this ticket.", ephemeral: true }); return true; }
+    if (!(await isStaff(interaction, ticket))) { await interaction.reply({ content: "Only authorised ticket staff can close this ticket.", ephemeral: true }); return true; }
     const modal = new ModalBuilder().setCustomId(P + "close-reason:" + ticket.id).setTitle("Close Ticket");
     modal.addComponents(new ActionRowBuilder().addComponents(
       new TextInputBuilder().setCustomId("reason").setLabel("Reason for closing").setStyle(TextInputStyle.Paragraph).setRequired(true).setMinLength(3).setMaxLength(1000)
@@ -495,14 +495,14 @@ async function handleModal(interaction) {
   if (a[0] === "close-reason") {
     const ticket = await getTicket(Number(a[1]), interaction.guildId);
     if (!ticket || ticket.status !== "open") { await interaction.reply({ content: "This ticket is no longer open.", ephemeral: true }); return true; }
-    if (!(await isStaff(interaction, ticket)) && ticket.creator_id !== interaction.user.id) { await interaction.reply({ content: "You are not authorised to close this ticket.", ephemeral: true }); return true; }
+    if (!(await isStaff(interaction, ticket))) { await interaction.reply({ content: "Only authorised ticket staff can close this ticket.", ephemeral: true }); return true; }
     const channel = await interaction.guild.channels.fetch(ticket.channel_id).catch(() => null);
     if (!channel) { await interaction.reply({ content: "Ticket channel no longer exists.", ephemeral: true }); return true; }
     const reason = interaction.fields.getTextInputValue("reason").trim();
     if (reason.length < 3) { await interaction.reply({ content: "Please enter a meaningful closing reason.", ephemeral: true }); return true; }
     await interaction.deferReply({ ephemeral: true });
     await closeTicket(interaction, ticket, channel, reason);
-    await interaction.editReply("Ticket closed and transcript saved."); return true;
+    await interaction.editReply("Ticket closed."); return true;
   }
   return false;
 }
