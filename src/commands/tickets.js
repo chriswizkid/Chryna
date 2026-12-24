@@ -126,7 +126,9 @@ module.exports = function registerTicketCommands(registerCommand) {
       .addStringOption((option) => option.setName("question").setDescription("Question shown on the form (max 45 characters)").setMaxLength(45).setRequired(true))
       .addStringOption((option) => option.setName("style").setDescription("Answer field style")
         .addChoices({ name: "Short answer", value: "short" }, { name: "Paragraph", value: "paragraph" }).setRequired(true))
-      .addBooleanOption((option) => option.setName("required").setDescription("Must members answer this question?").setRequired(false)),
+      .addBooleanOption((option) => option.setName("required").setDescription("Must members answer this question?").setRequired(false))
+      .addStringOption((option) => option.setName("placeholder").setDescription("Optional answer hint").setMaxLength(100).setRequired(false))
+      .addIntegerOption((option) => option.setName("max_length").setDescription("Maximum answer length").setMinValue(1).setMaxValue(1000).setRequired(false)),
     execute: async (context) => {
       if (!requireManager(context)) return;
       if (!context.interaction) return context.reply("Use /ticket-question-add to add a form question.");
@@ -136,6 +138,8 @@ module.exports = function registerTicketCommands(registerCommand) {
       const question = i.options.getString("question").trim();
       const style = i.options.getString("style");
       const required = i.options.getBoolean("required") ?? true;
+      const placeholder = i.options.getString("placeholder");
+      const maxLength = i.options.getInteger("max_length") ?? 500;
       const type = await getPool().query(
         "SELECT ticket_type_id,questions FROM ticket_types WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3",
         [i.guildId, panelId, typeKey]
@@ -143,7 +147,7 @@ module.exports = function registerTicketCommands(registerCommand) {
       if (!type.rowCount) return context.reply({ content: "Ticket type not found. Check the panel ID and type key.", ephemeral: true });
       const questions = Array.isArray(type.rows[0].questions) ? type.rows[0].questions : [];
       if (questions.length >= 12) return context.reply({ content: "This ticket type already has the maximum of 12 questions.", ephemeral: true });
-      questions.push({ label: question, style, required, maxLength: 500 });
+      questions.push({ label: question, style, required, maxLength, ...(placeholder ? { placeholder } : {}) });
       await getPool().query("UPDATE ticket_types SET questions=$2::jsonb,updated_at=NOW() WHERE ticket_type_id=$1", [type.rows[0].ticket_type_id, JSON.stringify(questions)]);
       await syncTicketPanels(i.client);
       return context.reply({ content: `Added question ${questions.length}/12 to **${typeKey}**.`, ephemeral: true });
@@ -303,7 +307,8 @@ module.exports = function registerTicketCommands(registerCommand) {
       .addStringOption((option) => option.setName("description").setDescription("New type description").setMaxLength(100).setRequired(false))
       .addStringOption((option) => option.setName("button_style").setDescription("Button colour style")
         .addChoices({ name: "Blue", value: "primary" }, { name: "Grey", value: "secondary" }, { name: "Green", value: "success" }, { name: "Red", value: "danger" }).setRequired(false))
-      .addStringOption((option) => option.setName("emoji").setDescription("Optional button emoji").setMaxLength(32).setRequired(false)),
+      .addStringOption((option) => option.setName("emoji").setDescription("Optional button emoji").setMaxLength(32).setRequired(false))
+      .addChannelOption((option) => option.setName("category").setDescription("Ticket category for this type").addChannelTypes(ChannelType.GuildCategory).setRequired(false)),
     execute: async (context) => {
       if (!requireManager(context)) return;
       if (!context.interaction) return context.reply("Use /ticket-type-edit to edit a ticket type.");
@@ -314,12 +319,14 @@ module.exports = function registerTicketCommands(registerCommand) {
       const description = i.options.getString("description");
       const style = i.options.getString("button_style");
       const emoji = i.options.getString("emoji");
-      if ([label, description, style, emoji].every((value) => value === null)) {
+      const category = i.options.getChannel("category");
+      if (category && category.type !== ChannelType.GuildCategory) return context.reply({ content: "Choose a category channel.", ephemeral: true });
+      if ([label, description, style, emoji, category].every((value) => value === null)) {
         return context.reply({ content: "Provide at least one setting to change.", ephemeral: true });
       }
       const result = await getPool().query(
-        "UPDATE ticket_types SET label=COALESCE($4,label),description=COALESCE($5,description),button_style=COALESCE($6,button_style),emoji=COALESCE($7,emoji),updated_at=NOW() WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3 RETURNING label",
-        [i.guildId, panelId, typeKey, label, description, style, emoji]
+        "UPDATE ticket_types SET label=COALESCE($4,label),description=COALESCE($5,description),button_style=COALESCE($6,button_style),emoji=COALESCE($7,emoji),category_id=COALESCE($8,category_id),updated_at=NOW() WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3 RETURNING label",
+        [i.guildId, panelId, typeKey, label, description, style, emoji, category?.id || null]
       );
       if (!result.rowCount) return context.reply({ content: "Ticket type not found. Check the panel ID and type key.", ephemeral: true });
       await syncTicketPanels(i.client);
@@ -353,6 +360,40 @@ module.exports = function registerTicketCommands(registerCommand) {
       await getPool().query("UPDATE ticket_types SET questions=$2::jsonb,updated_at=NOW() WHERE ticket_type_id=$1", [type.rows[0].ticket_type_id, JSON.stringify(questions)]);
       await syncTicketPanels(i.client);
       return context.reply({ content: "Removed question: **" + String(removed.label || "Question").slice(0, 80) + "**. " + questions.length + "/12 questions remain.", ephemeral: true });
+    }
+  });
+
+  registerCommand({
+    name: "ticket-type-roles",
+    description: "Configure the access and mention roles for a ticket type.",
+    category: "Tickets",
+    configureSlash: (builder) => builder
+      .addStringOption(panelIdOption)
+      .addStringOption((option) => option.setName("type_key").setDescription("Ticket type key").setMaxLength(35).setRequired(true))
+      .addStringOption((option) => option.setName("permission_mode").setDescription("Role behaviour")
+        .addChoices({ name: "Access only", value: "access" }, { name: "Access + Mention", value: "access_mention" }).setRequired(true))
+      .addRoleOption((option) => option.setName("access_role").setDescription("Role allowed to view and respond").setRequired(false))
+      .addRoleOption((option) => option.setName("mention_role").setDescription("Role to ping when the ticket opens").setRequired(false)),
+    execute: async (context) => {
+      if (!requireManager(context)) return;
+      if (!context.interaction) return context.reply("Use /ticket-type-roles to configure role access.");
+      const i = context.interaction;
+      const panelId = i.options.getString("panel_id").trim();
+      const typeKey = i.options.getString("type_key").trim().toLowerCase();
+      const mode = i.options.getString("permission_mode");
+      const accessRole = i.options.getRole("access_role");
+      const mentionRole = i.options.getRole("mention_role");
+      if (mode === "access_mention" && (!accessRole || !mentionRole)) {
+        return context.reply({ content: "Access + Mention requires both an access role and a separate mention role. Mention-only is not supported.", ephemeral: true });
+      }
+      if (mode === "access" && mentionRole) return context.reply({ content: "Mention role is only used with Access + Mention.", ephemeral: true });
+      const result = await getPool().query(
+        "UPDATE ticket_types SET permission_mode=$4,access_role_ids=$5::text[],mention_role_ids=$6::text[],updated_at=NOW() WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3 RETURNING label",
+        [i.guildId, panelId, typeKey, mode, accessRole ? [accessRole.id] : [], mentionRole ? [mentionRole.id] : []]
+      );
+      if (!result.rowCount) return context.reply({ content: "Ticket type not found.", ephemeral: true });
+      await syncTicketPanels(i.client);
+      return context.reply({ content: "Role settings updated for **" + result.rows[0].label + "**.", ephemeral: true });
     }
   });
 
