@@ -100,12 +100,15 @@ function createBotClient() {
         guildId: message.guild.id
       });
       const prefix = config?.prefix || DEFAULT_PREFIX;
+      const mentionPrefix = new RegExp("^<@!?" + client.user.id + ">\\\\s*");
+      const mentionMatch = message.content.match(mentionPrefix);
+      const startsWithMention = Boolean(mentionMatch);
       const startsWithPrefix = message.content.startsWith(prefix);
       const firstWord = startsWithPrefix ? message.content.slice(prefix.length).trim().split(/\\s+/)[0]?.toLowerCase() : "";
       if (firstWord !== "afk") await handleAfkMessage(message);
-      if (!startsWithPrefix) return;
+      if (!startsWithPrefix && !startsWithMention) return;
 
-      const input = message.content.slice(prefix.length).trim();
+      const input = (startsWithMention ? message.content.slice(mentionMatch[0].length) : message.content.slice(prefix.length)).trim();
       if (!input) return;
 
       const [name, ...args] = input.split(/\s+/);
