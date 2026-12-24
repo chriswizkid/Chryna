@@ -23,8 +23,7 @@ function slug(value) {
 }
 function controls(id, closed) {
   const list = closed
-    ? [new ButtonBuilder().setCustomId(P + "reopen:" + id).setLabel("Reopen").setStyle(ButtonStyle.Success),
-       new ButtonBuilder().setCustomId(P + "delete:" + id).setLabel("Delete").setStyle(ButtonStyle.Danger)]
+    ? [new ButtonBuilder().setCustomId(P + "delete:" + id).setLabel("Delete").setStyle(ButtonStyle.Danger)]
     : [new ButtonBuilder().setCustomId(P + "claim:" + id).setLabel("Claim").setStyle(ButtonStyle.Primary),
        new ButtonBuilder().setCustomId(P + "close:" + id).setLabel("Close").setStyle(ButtonStyle.Danger)];
   return new ActionRowBuilder().addComponents(list);
@@ -407,15 +406,6 @@ async function handleButton(interaction) {
     await event(ticket.id, interaction.guildId, "claimed", interaction.user.id);
     await channel.send({ content: "This ticket has been claimed by " + interaction.user.toString() + ".", allowedMentions: { users: [interaction.user.id], parse: [] } });
     await interaction.reply({ content: "Ticket claimed successfully.", ephemeral: true }); return true;
-  }
-  if (action === "reopen") {
-    if (!staff && ticket.creator_id !== interaction.user.id) { await interaction.reply({ content: "Only the opener or authorised staff can reopen this ticket.", ephemeral: true }); return true; }
-    if (ticket.status !== "closed") { await interaction.reply({ content: "This ticket is not closed.", ephemeral: true }); return true; }
-    await getPool().query("UPDATE tickets SET status='open',closed_at=NULL,closed_by=NULL,close_reason=NULL WHERE id=$1", [ticket.id]);
-    await channel.permissionOverwrites.edit(ticket.creator_id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true });
-    await event(ticket.id, interaction.guildId, "reopened", interaction.user.id);
-    await channel.send("Ticket reopened by " + interaction.user.toString() + ".");
-    await interaction.update({ content: "Ticket reopened.", components: [controls(ticket.id, false)] }); return true;
   }
   if (action === "delete") {
     if (!staff || ticket.status !== "closed") { await interaction.reply({ content: "Only authorised staff can delete a closed ticket.", ephemeral: true }); return true; }
