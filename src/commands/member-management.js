@@ -1,4 +1,5 @@
 const { EmbedBuilder, PermissionsBitField } = require("discord.js");
+const { isRoleManager } = require("../services/role-automation");
 
 function hasPermission(context, permission) {
   return context.interaction
@@ -102,11 +103,14 @@ function registerMemberManagement(registerCommand) {
       .addUserOption((o) => o.setName("member").setDescription("Member to update").setRequired(true))
       .addRoleOption((o) => o.setName("role").setDescription("Role to add or remove").setRequired(true)),
     execute: async (context) => {
-      if (!hasPermission(context, PermissionsBitField.Flags.ManageRoles)) return respond(context, "You need Manage Roles permission.");
+      const delegatedManager = await isRoleManager(context.guild.id, context.user.id);
+      if (!hasPermission(context, PermissionsBitField.Flags.ManageRoles) && !delegatedManager) return respond(context, "You need Manage Roles permission or be selected as a Chryna role manager.");
       const target = await getTarget(context);
       if (!target) return respond(context, "Select or mention a valid server member.");
       const actor = await getActor(context);
-      if (!canActorEdit(actor, target, context.guild)) return respond(context, "You cannot manage roles for that member because of Discord's role hierarchy.");
+      if (!target || target.id === context.guild.ownerId) return respond(context, "You cannot manage roles for the server owner.");
+      if (!delegatedManager && !canActorEdit(actor, target, context.guild)) return respond(context, "You cannot manage roles for that member because of Discord role hierarchy.");
+      if (!canBotEdit(target, context.guild)) return respond(context, "I cannot manage roles for that member because of my role hierarchy.");
 
       let action;
       if (context.interaction) action = context.interaction.options.getString("action");
