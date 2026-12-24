@@ -26,7 +26,7 @@ function findViolation(message, settings) {
   const lower = content.toLowerCase();
   const blocked = (settings.blockedWords || []).map((word) => String(word).trim().toLowerCase()).filter(Boolean).find((word) => lower.includes(word));
   if (blocked) return "Blocked word or phrase";
-  if (settings.links?.enabled && hasBlockedLink(content, settings.links)) return "Blocked link or invite";
+  if ((settings.links?.enabled || settings.blockInvites) && hasBlockedLink(content, settings.links || settings)) return "Blocked link or invite";
   if (settings.mentions?.enabled && message.mentions.users.size + message.mentions.roles.size > Number(settings.mentions.max ?? 5)) return "Excessive mentions";
 
   const caps = settings.caps || {};
@@ -38,14 +38,14 @@ function findViolation(message, settings) {
   if (emoji.enabled && countEmoji(content) > Number(emoji.max ?? 10)) return "Emoji spam";
 
   const spam = settings.spam || {};
-  if (spam.enabled) {
+  if (spam.enabled || spam.duplicateEnabled) {
     const key = message.guild.id + ":" + message.author.id;
     const now = Date.now();
     const windowMs = Math.max(2, Math.min(30, Number(spam.windowSeconds ?? 7))) * 1000;
     const bucket = (userBuckets.get(key) || []).filter((time) => now - time < windowMs);
     bucket.push(now);
     userBuckets.set(key, bucket);
-    if (bucket.length > Math.max(2, Math.min(20, Number(spam.maxMessages ?? 5)))) return "Message flooding";
+    if (spam.enabled && bucket.length > Math.max(2, Math.min(20, Number(spam.maxMessages ?? 5)))) return "Message flooding";
     if (spam.duplicateEnabled) {
       const duplicateKey = key + ":" + content.toLowerCase().trim().slice(0, 300);
       const duplicates = (duplicateBuckets.get(duplicateKey) || []).filter((time) => now - time < windowMs);
