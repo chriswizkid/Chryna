@@ -9,6 +9,7 @@ const { prefixCommands, slashCommands } = require("./commands");
 const { attachInviteTracker } = require("../services/invite-tracker");
 const { attachMessageCache, handleAfkMessage } = require("../services/message-cache");
 const { attachAuditLogger } = require("../services/audit-logger");
+const { attachAutoMod } = require("../services/automod");
 const { attachTicketSystem } = require("../services/ticket-system");
 
 const DEFAULT_PREFIX = "-";
@@ -185,6 +186,7 @@ function createBotClient() {
   attachInviteTracker(client);
   attachMessageCache(client);
   attachAuditLogger(client);
+  attachAutoMod(client);
   attachTicketSystem(client);
 
   client.on(Events.Error, (error) => console.error("[Chryna] Discord client error:", error));
