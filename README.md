@@ -8,6 +8,10 @@ Chryna is a public, multi-server Discord bot. Each server's configuration and ac
 - A Discord application and bot token
 - A Neon PostgreSQL database
 
+## Hosting on Wispbyte
+
+See [docs/wispbyte-deployment.md](docs/wispbyte-deployment.md) for the Node.js image, startup command, environment variables, Neon branch selection, and verification steps.
+
 ## Local setup
 
 1. Clone this repository.
