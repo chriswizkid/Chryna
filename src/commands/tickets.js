@@ -480,22 +480,25 @@ module.exports = function registerTicketCommands(registerCommand) {
       try {
         await db.query("BEGIN");
         const types = await db.query(
-          "SELECT ticket_type_id,type_key,sort_order FROM ticket_types WHERE guild_id=$1 AND panel_id=$2 AND enabled=TRUE ORDER BY sort_order,ticket_type_id FOR UPDATE",
+          "SELECT ticket_type_id,type_key,sort_order,enabled FROM ticket_types WHERE guild_id=$1 AND panel_id=$2 ORDER BY enabled DESC,sort_order,ticket_type_id FOR UPDATE",
           [i.guildId, panelId]
         );
-        const currentIndex = types.rows.findIndex((row) => row.type_key === typeKey);
+        const activeTypes = types.rows.filter((row) => row.enabled);
+        const disabledTypes = types.rows.filter((row) => !row.enabled);
+        const currentIndex = activeTypes.findIndex((row) => row.type_key === typeKey);
         if (currentIndex < 0) {
           await db.query("ROLLBACK");
           return context.reply({ content: "Enabled ticket type not found.", ephemeral: true });
         }
-        if (position >= types.rows.length) {
+        if (position >= activeTypes.length) {
           await db.query("ROLLBACK");
-          return context.reply({ content: "Choose a position between 1 and " + types.rows.length + ".", ephemeral: true });
+          return context.reply({ content: "Choose a position between 1 and " + activeTypes.length + ".", ephemeral: true });
         }
-        const [moved] = types.rows.splice(currentIndex, 1);
-        types.rows.splice(position, 0, moved);
-        for (let index = 0; index < types.rows.length; index++) {
-          await db.query("UPDATE ticket_types SET sort_order=$2,updated_at=NOW() WHERE ticket_type_id=$1", [types.rows[index].ticket_type_id, index]);
+        const [moved] = activeTypes.splice(currentIndex, 1);
+        activeTypes.splice(position, 0, moved);
+        const orderedTypes = [...activeTypes, ...disabledTypes];
+        for (let index = 0; index < orderedTypes.length; index++) {
+          await db.query("UPDATE ticket_types SET sort_order=$2,updated_at=NOW() WHERE ticket_type_id=$1", [orderedTypes[index].ticket_type_id, index]);
         }
         await db.query("COMMIT");
         await syncTicketPanels(i.client);
