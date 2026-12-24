@@ -43,6 +43,11 @@ CREATE TABLE IF NOT EXISTS ticket_types (
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT ticket_types_questions_limit CHECK (jsonb_typeof(questions) = 'array' AND jsonb_array_length(questions) <= 12),
+  CONSTRAINT ticket_types_access_and_mention CHECK (
+    permission_mode = 'access' OR
+    (cardinality(access_role_ids) > 0 AND cardinality(mention_role_ids) > 0)
+  ),
   FOREIGN KEY (guild_id, panel_id) REFERENCES ticket_panels (guild_id, panel_id) ON DELETE CASCADE,
   UNIQUE (panel_id, type_key)
 );
