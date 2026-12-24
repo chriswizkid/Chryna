@@ -142,17 +142,20 @@ module.exports = function registerTicketCommands(registerCommand) {
       const required = i.options.getBoolean("required") ?? true;
       const placeholder = i.options.getString("placeholder");
       const maxLength = i.options.getInteger("max_length") ?? 500;
-      const type = await getPool().query(
-        "SELECT ticket_type_id,questions FROM ticket_types WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3",
-        [i.guildId, panelId, typeKey]
+      const result = await getPool().query(
+        "UPDATE ticket_types SET questions=questions || $4::jsonb,updated_at=NOW() WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3 AND jsonb_array_length(questions)<12 RETURNING jsonb_array_length(questions)::int AS question_count",
+        [i.guildId, panelId, typeKey, JSON.stringify([{ label: question, style, required, maxLength, ...(placeholder ? { placeholder } : {}) }])]
       );
-      if (!type.rowCount) return context.reply({ content: "Ticket type not found. Check the panel ID and type key.", ephemeral: true });
-      const questions = Array.isArray(type.rows[0].questions) ? type.rows[0].questions : [];
-      if (questions.length >= 12) return context.reply({ content: "This ticket type already has the maximum of 12 questions.", ephemeral: true });
-      questions.push({ label: question, style, required, maxLength, ...(placeholder ? { placeholder } : {}) });
-      await getPool().query("UPDATE ticket_types SET questions=$2::jsonb,updated_at=NOW() WHERE ticket_type_id=$1", [type.rows[0].ticket_type_id, JSON.stringify(questions)]);
+      if (!result.rowCount) {
+        const exists = await getPool().query(
+          "SELECT 1 FROM ticket_types WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3",
+          [i.guildId, panelId, typeKey]
+        );
+        if (!exists.rowCount) return context.reply({ content: "Ticket type not found. Check the panel ID and type key.", ephemeral: true });
+        return context.reply({ content: "This ticket type already has the maximum of 12 questions.", ephemeral: true });
+      }
       await syncTicketPanels(i.client);
-      return context.reply({ content: `Added question ${questions.length}/12 to **${typeKey}**.`, ephemeral: true });
+      return context.reply({ content: `Added question ${result.rows[0].question_count}/12 to **${typeKey}**.`, ephemeral: true });
     }
   });
   registerCommand({
