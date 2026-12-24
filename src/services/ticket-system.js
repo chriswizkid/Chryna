@@ -87,15 +87,23 @@ async function syncPanel(client, panel) {
     await getPool().query("UPDATE ticket_panels SET sync_error=$2 WHERE panel_id=$1", [panel.panel_id, "Panel channel is missing or is not a text channel."]);
     return;
   }
-  const payload = renderPanel(panel, await getTypes(panel.panel_id));
   let message = panel.panel_message_id ? await channel.messages.fetch(panel.panel_message_id).catch(() => null) : null;
+  if (!panel.enabled) {
+    if (message) await message.edit({
+      embeds: [new EmbedBuilder().setColor(0x777777).setTitle(String(panel.title || "Ticket Panel")).setDescription("This ticket panel is currently disabled.")],
+      components: []
+    });
+    await getPool().query("UPDATE ticket_panels SET last_synced_at=NOW(),sync_error=NULL WHERE panel_id=$1", [panel.panel_id]);
+    return;
+  }
+  const payload = renderPanel(panel, await getTypes(panel.panel_id));
   if (message) await message.edit(payload);
   else message = await channel.send(payload);
   await getPool().query("UPDATE ticket_panels SET panel_message_id=$2,last_synced_at=NOW(),sync_error=NULL WHERE panel_id=$1", [panel.panel_id, message.id]);
 }
 async function syncTicketPanels(client) {
   try {
-    const r = await getPool().query("SELECT * FROM ticket_panels WHERE enabled=TRUE AND panel_channel_id IS NOT NULL AND (last_synced_at IS NULL OR updated_at>last_synced_at) ORDER BY created_at LIMIT 100");
+    const r = await getPool().query("SELECT * FROM ticket_panels WHERE panel_channel_id IS NOT NULL AND (last_synced_at IS NULL OR updated_at>last_synced_at) ORDER BY created_at LIMIT 100");
     for (const panel of r.rows) {
       try { await syncPanel(client, panel); }
       catch (e) {
