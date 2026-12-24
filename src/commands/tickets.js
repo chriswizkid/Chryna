@@ -419,4 +419,94 @@ module.exports = function registerTicketCommands(registerCommand) {
     }
   });
 
+  registerCommand({
+    name: "ticket-type-delete",
+    description: "Delete a ticket type that has never been used.",
+    category: "Tickets",
+    configureSlash: (builder) => builder
+      .addStringOption(panelIdOption)
+      .addStringOption((option) => option.setName("type_key").setDescription("Ticket type key").setMaxLength(35).setRequired(true)),
+    execute: async (context) => {
+      if (!requireManager(context)) return;
+      if (!context.interaction) return context.reply("Use /ticket-type-delete to remove an unused type.");
+      const i = context.interaction;
+      const panelId = i.options.getString("panel_id").trim();
+      const typeKey = i.options.getString("type_key").trim().toLowerCase();
+      const db = await getPool().connect();
+      try {
+        await db.query("BEGIN");
+        const type = await db.query(
+          "SELECT ticket_type_id,label FROM ticket_types WHERE guild_id=$1 AND panel_id=$2 AND type_key=$3 FOR UPDATE",
+          [i.guildId, panelId, typeKey]
+        );
+        if (!type.rowCount) {
+          await db.query("ROLLBACK");
+          return context.reply({ content: "Ticket type not found.", ephemeral: true });
+        }
+        const used = await db.query("SELECT 1 FROM tickets WHERE guild_id=$1 AND ticket_type_id=$2 LIMIT 1", [i.guildId, type.rows[0].ticket_type_id]);
+        if (used.rowCount) {
+          await db.query("ROLLBACK");
+          return context.reply({ content: "This type has ticket history and cannot be deleted. Disable it with /ticket-type-toggle instead.", ephemeral: true });
+        }
+        await db.query("DELETE FROM ticket_types WHERE ticket_type_id=$1", [type.rows[0].ticket_type_id]);
+        await db.query("COMMIT");
+        await syncTicketPanels(i.client);
+        return context.reply({ content: "Deleted unused ticket type **" + type.rows[0].label + "**.", ephemeral: true });
+      } catch (error) {
+        await db.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        db.release();
+      }
+    }
+  });
+
+  registerCommand({
+    name: "ticket-type-order",
+    description: "Set the display position of a ticket type.",
+    category: "Tickets",
+    configureSlash: (builder) => builder
+      .addStringOption(panelIdOption)
+      .addStringOption((option) => option.setName("type_key").setDescription("Ticket type key").setMaxLength(35).setRequired(true))
+      .addIntegerOption((option) => option.setName("position").setDescription("New position (1–25)").setMinValue(1).setMaxValue(25).setRequired(true)),
+    execute: async (context) => {
+      if (!requireManager(context)) return;
+      if (!context.interaction) return context.reply("Use /ticket-type-order to change type order.");
+      const i = context.interaction;
+      const panelId = i.options.getString("panel_id").trim();
+      const typeKey = i.options.getString("type_key").trim().toLowerCase();
+      const position = i.options.getInteger("position") - 1;
+      const db = await getPool().connect();
+      try {
+        await db.query("BEGIN");
+        const types = await db.query(
+          "SELECT ticket_type_id,type_key,sort_order FROM ticket_types WHERE guild_id=$1 AND panel_id=$2 AND enabled=TRUE ORDER BY sort_order,ticket_type_id FOR UPDATE",
+          [i.guildId, panelId]
+        );
+        const currentIndex = types.rows.findIndex((row) => row.type_key === typeKey);
+        if (currentIndex < 0) {
+          await db.query("ROLLBACK");
+          return context.reply({ content: "Enabled ticket type not found.", ephemeral: true });
+        }
+        if (position >= types.rows.length) {
+          await db.query("ROLLBACK");
+          return context.reply({ content: "Choose a position between 1 and " + types.rows.length + ".", ephemeral: true });
+        }
+        const [moved] = types.rows.splice(currentIndex, 1);
+        types.rows.splice(position, 0, moved);
+        for (let index = 0; index < types.rows.length; index++) {
+          await db.query("UPDATE ticket_types SET sort_order=$2,updated_at=NOW() WHERE ticket_type_id=$1", [types.rows[index].ticket_type_id, index]);
+        }
+        await db.query("COMMIT");
+        await syncTicketPanels(i.client);
+        return context.reply({ content: "Moved **" + typeKey + "** to position " + (position + 1) + ".", ephemeral: true });
+      } catch (error) {
+        await db.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        db.release();
+      }
+    }
+  });
+
 };
