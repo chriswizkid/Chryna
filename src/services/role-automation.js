@@ -58,6 +58,9 @@ function attachRoleAutomation(client) {
     void (async () => {
       const settings = await getRoleSettings(member.guild.id);
       await assignConfiguredRole(member, settings.automation.joinRoleId, "Automatic role for joining the server");
+      if (member.premiumSince) {
+        await assignConfiguredRole(member, settings.automation.boostRoleId, "Member joined while boosting the server");
+      }
     })().catch((error) => console.error("[Chryna] Join role assignment failed:", error.message));
   });
   client.on(Events.MessageCreate, (message) => {
