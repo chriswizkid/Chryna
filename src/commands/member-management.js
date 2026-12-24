@@ -125,7 +125,7 @@ function registerMemberManagement(registerCommand) {
       if (role.id === context.guild.id || role.managed || bot.roles.highest.comparePositionTo(role) <= 0) {
         return respond(context, "I cannot manage that role. Move my bot role above it.");
       }
-      if (actor.id !== context.guild.ownerId && actor.roles.highest.comparePositionTo(role) <= 0) {
+      if (!delegatedManager && actor.id !== context.guild.ownerId && actor.roles.highest.comparePositionTo(role) <= 0) {
         return respond(context, "You cannot manage a role equal to or above your highest role.");
       }
 
