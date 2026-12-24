@@ -63,6 +63,7 @@ Status meanings:
 | Migrations 001–004 on development branch | Completed and tested | Applied and table/constraint/trigger presence verified. |
 | Production branch isolation | Completed and tested | Production branch has not been modified. |
 | Ticket sequences and collision handling | Completed and tested | SQL behaviour checked against dev database. |
+| Ticket admin SQL statement validation | Completed and tested | EXPLAIN verified panel/type/question update statements against the development schema without modifying data. |
 | Ticket panel/type synchronization trigger | Completed and tested | Parent panel timestamp updates on type insert/update/delete. |
 | Website data contract | Implemented but not tested | Documented in `docs/dashboard-integration.md`; live website integration pending. |
 | Production migration/release | Not started | Do not migrate production until staging and backup checks pass. |
@@ -91,7 +92,7 @@ Status meanings:
 
 | Requirement | Status | Notes |
 |---|---|---|
-| JavaScript syntax and slash-command registry CI | In progress | Added a registry validator to `npm run check`; latest run must pass before marking complete. |
+| JavaScript syntax and slash-command registry CI | Completed and tested | GitHub Actions run 101 passed syntax and slash-command registry validation, including required ticket admin commands. |
 | Unit/integration tests | Not started | Add behaviour tests beyond syntax checking. |
 | Private support server staging | Blocked by user action | Staging server exists; updated bot still needs to be deployed there by the operator. |
 | Live Discord ticket flow | Not started | Test panel publish, all modes, questions, roles, claim, close, transcript, reopen and delete. |
