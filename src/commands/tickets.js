@@ -79,7 +79,10 @@ module.exports = function registerTicketCommands(registerCommand) {
       .addStringOption((option) => option.setName("label").setDescription("Name shown to members").setMaxLength(80).setRequired(true))
       .addStringOption((option) => option.setName("description").setDescription("Short explanation shown on the panel").setMaxLength(100).setRequired(true))
       .addChannelOption((option) => option.setName("category").setDescription("Category for tickets of this type").addChannelTypes(ChannelType.GuildCategory).setRequired(false))
-      .addRoleOption((option) => option.setName("access_role").setDescription("Role allowed to view and respond to these tickets").setRequired(false)),
+      .addRoleOption((option) => option.setName("access_role").setDescription("Role allowed to view and respond to these tickets").setRequired(false))
+      .addStringOption((option) => option.setName("permission_mode").setDescription("Whether to ping a separate role")
+        .addChoices({ name: "Access only", value: "access" }, { name: "Access + Mention", value: "access_mention" }).setRequired(false))
+      .addRoleOption((option) => option.setName("mention_role").setDescription("Role to ping when a ticket opens (Access + Mention only)").setRequired(false)),
     execute: async (context) => {
       if (!requireManager(context)) return;
       if (!context.interaction) return context.reply("Use /ticket-type-add to add a type to a panel.");
@@ -89,15 +92,24 @@ module.exports = function registerTicketCommands(registerCommand) {
       const description = i.options.getString("description").trim();
       const category = i.options.getChannel("category");
       const role = i.options.getRole("access_role");
+      const permissionMode = i.options.getString("permission_mode") || "access";
+      const mentionRole = i.options.getRole("mention_role");
+      if (permissionMode === "access_mention" && (!role || !mentionRole)) {
+        return context.reply({ content: "Access + Mention requires both an access role and a separate mention role. Mention-only is not supported.", ephemeral: true });
+      }
+      if (permissionMode === "access" && mentionRole) {
+        return context.reply({ content: "Choose Access + Mention if you want to configure a mention role.", ephemeral: true });
+      }
       if (category && category.type !== ChannelType.GuildCategory) return context.reply({ content: "Choose a category channel.", ephemeral: true });
-      const panel = await getPool().query("SELECT panel_id FROM ticket_panels WHERE panel_id=$1 AND guild_id=$2", [panelId, i.guildId]);
+      const panel = await getPool().query("SELECT panel_id,mode FROM ticket_panels WHERE panel_id=$1 AND guild_id=$2", [panelId, i.guildId]);
       if (!panel.rowCount) return context.reply({ content: "That panel ID does not belong to this server. Run /ticket-panels to check it.", ephemeral: true });
+      if (panel.rows[0].mode === "single") return context.reply({ content: "Single-ticket panels contain exactly one ticket type. Create a Multiple or Selective panel to add more types.", ephemeral: true });
       const typeKey = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 35) || "ticket-type";
       const duplicate = await getPool().query("SELECT 1 FROM ticket_types WHERE panel_id=$1 AND type_key=$2", [panelId, typeKey]);
       if (duplicate.rowCount) return context.reply({ content: "A ticket type with a similar name already exists in this panel.", ephemeral: true });
       await getPool().query(
-        "INSERT INTO ticket_types (guild_id,panel_id,type_key,label,description,category_id,access_role_ids,permission_mode,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7::text[],'access',(SELECT COALESCE(MAX(sort_order),-1)+1 FROM ticket_types WHERE panel_id=$2))",
-        [i.guildId, panelId, typeKey, label, description, category?.id || null, role ? [role.id] : []]
+        "INSERT INTO ticket_types (guild_id,panel_id,type_key,label,description,category_id,access_role_ids,mention_role_ids,permission_mode,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7::text[],$8::text[],$9,(SELECT COALESCE(MAX(sort_order),-1)+1 FROM ticket_types WHERE panel_id=$2))",
+        [i.guildId, panelId, typeKey, label, description, category?.id || null, role ? [role.id] : [], mentionRole ? [mentionRole.id] : [], permissionMode]
       );
       await syncTicketPanels(i.client);
       return context.reply({ content: `Added **${label}** to the panel. It will appear in the published panel after sync.`, ephemeral: true });
