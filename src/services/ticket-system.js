@@ -129,15 +129,20 @@ async function setupTicketSystem(interaction) {
     [interaction.guildId, "Support " + new Date().toISOString().slice(0, 10), mode, channel.id, title, description, JSON.stringify({ showTypeDescriptions: true })]
   );
   const panel = p.rows[0];
-  for (let i = 0; i < DEFAULT_TYPES.length; i++) {
-    const t = DEFAULT_TYPES[i];
+  const starterTypes = mode === "single" ? DEFAULT_TYPES.slice(0, 1) : DEFAULT_TYPES;
+  for (let i = 0; i < starterTypes.length; i++) {
+    const t = starterTypes[i];
     await getPool().query(
       "INSERT INTO ticket_types (guild_id,panel_id,type_key,label,description,category_id,requirements,access_role_ids,mention_role_ids,permission_mode,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::text[],ARRAY[]::text[],'access',$9)",
       [interaction.guildId, panel.panel_id, t[0], t[1], t[2], category ? category.id : null, JSON.stringify(t[3]), role ? [role.id] : [], i]
     );
   }
   await syncPanel(interaction.client, panel);
-  return interaction.editReply("Selective ticket panel created in " + channel.toString() + " with six starter ticket types. Customise categories, questions, requirements and staff access in the Chryna dashboard.");
+  return interaction.editReply(
+    (mode === "single" ? "Single-ticket" : mode === "multiple" ? "Multiple-ticket" : "Selective-ticket") +
+    " panel created in " + channel.toString() + " with " + starterTypes.length +
+    " starter ticket type(s). Panel ID: \`" + panel.panel_id + "\`. Use /ticket-panels to view it, /ticket-type-add to add types, and /ticket-question-add to add form questions."
+  );
 }
 async function allocateNumber(guildId) {
   const r = await getPool().query(
