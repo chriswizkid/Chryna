@@ -18,7 +18,7 @@ Status meanings:
 | Existing core, fun/social, moderation, invites, member management, utility, server settings | Implemented but not tested | Existing commands retained; regression testing required. |
 | Shared multi-panel ticket engine | Implemented but not tested | Single, multiple and selective render modes; lifecycle and transcripts need live Discord validation. |
 | Website-only ticket configuration | In progress | Discord configuration commands are removed; website builder and API remain blocked on website source. |
-| Discord ticket panel display and interaction | Implemented but not tested | Bot displays and operates panels configured through the website. |
+| Discord ticket panel display and interaction | Implemented but not tested | Bot displays and operates panels configured through the website. |\n| Optional transcript generation and delivery | Implemented but not tested | Migration 005 and bot delivery path added: closer DM, existing/create/none destination and private auto-created channel. Website controls and logs still pending. |
 
 
 
@@ -65,7 +65,7 @@ Status meanings:
 | Ticket sequences and collision handling | Completed and tested | SQL behaviour checked against dev database. |
 | Ticket admin SQL statement validation | Completed and tested | EXPLAIN verified panel/type/question update statements against the development schema without modifying data. |
 | Ticket panel/type synchronization trigger | Completed and tested | Parent panel timestamp updates on type insert/update/delete. |
-| Website data contract | Implemented but not tested | Documented in `docs/dashboard-integration.md`; live website integration pending. |
+| Website data contract | Implemented but not tested | Documented in `docs/dashboard-integration.md`; live website integration pending. |\n| Optional transcript schema (migration 005) | Implemented but not tested | Adds per-panel transcript enablement, destination mode/channel and file metadata; must be applied and verified on dev branch. |
 | Production migration/release | Not started | Do not migrate production until staging and backup checks pass. |
 
 ## Discord OAuth and security
@@ -92,7 +92,7 @@ Status meanings:
 
 | Requirement | Status | Notes |
 |---|---|---|
-| JavaScript syntax and slash-command registry CI | Completed and tested | GitHub Actions run 101 passed syntax and slash-command registry validation, including required ticket admin commands. |
+| JavaScript syntax and slash-command registry CI | Completed and tested | GitHub Actions syntax and slash-command registry validation; latest website-only configuration validator is pending. |
 | Unit/integration tests | Not started | Add behaviour tests beyond syntax checking. |
 | Private support server staging | Blocked by user action | Staging server exists; updated bot still needs to be deployed there by the operator. |
 | Live Discord ticket flow | Not started | Test panel publish, all modes, questions, roles, claim, close, optional transcript delivery and delete. No reopen. |
