@@ -17,7 +17,7 @@ The bot registers 42 global slash commands and also exposes prefix commands wher
 | Server Information | `serverinfo`, `roleinfo` | Read-only server/role information | Discord commands only |
 | Server Management | `slowmode`, `lock`, `unlock` | Channel management controls, gated by Manage Channels | Discord commands only |
 | Utility | `afk`, `purge`, `snipe`, `cs`, `es`, `ces` | AFK visibility where practical; message-history tools should remain permission-gated and ephemeral/limited | AFK and message caches are in-memory; purge and history commands are Discord-only |
-| Tickets | `ticket-setup` | Full visual ticket builder and live ticket manager | Only a basic one-panel flow exists; see ticket audit below |
+| Tickets | `ticket-setup` | Full visual ticket builder and live ticket manager | Multi-panel bot engine and schema are now implemented on neon-migration; website UI and live Discord validation remain pending |
 
 ## Event and service inventory
 
@@ -52,7 +52,7 @@ The bot registers 42 global slash commands and also exposes prefix commands wher
 4. AFK state, deleted-message cache, edited-message cache, invite snapshots, and truth/dare cooldowns are in process memory; they are not durable database-backed settings.
 5. The module gate derives keys mechanically from command category strings. Categories such as `Fun & Social`, `Server Information`, `Server Management`, and `Tickets` therefore produce different keys. The existing dashboard integration doc's short list of module keys is incomplete and must be replaced by a canonical module registry shared by bot and website.
 6. Moderation and member-management actions rely on Discord permissions and role hierarchy. The website must perform server-side permission checks and the bot must independently validate permissions before executing Discord actions.
-7. The current ticket engine is deliberately minimal: one panel/config per guild, one support role, one optional category, one generic ticket type, and Create/Claim/Close/Reopen buttons. It does not implement the 3ST-style multiple/selective workflow, per-type categories or requirements, custom questions, Access/Mention modes, close reasons, transcripts, multiple panels, or a dashboard API.
+7. The original basic ticket engine has been replaced on neon-migration with a shared multi-panel engine: single/multiple/selective panels, per-type categories and requirements, up to 12 questions collected in five-field modal pages, Access or Access+Mention role modes, claim/close-with-reason/reopen/staff-delete actions, ticket event history and paginated transcripts. The website builder and live Discord end-to-end validation are still pending.
 8. The website source is not part of this bot repository snapshot. The website audit must be completed against its actual source before claiming full website coverage. The existing local dashboard was previously reported as a separate local Next.js project; it needs to be added to an accessible GitHub repository or supplied as project files before its routes, components, and server actions can be exhaustively audited.
 
 ## Website coverage rule
