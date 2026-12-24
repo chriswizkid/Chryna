@@ -299,6 +299,10 @@ module.exports = function registerTicketCommands(registerCommand) {
       const current = await getPool().query("SELECT * FROM ticket_panels WHERE panel_id=$1 AND guild_id=$2", [panelId, i.guildId]);
       if (!current.rowCount) return context.reply({ content: "Panel not found in this server.", ephemeral: true });
       const panel = current.rows[0];
+      if (mode === "single" && panel.mode !== "single") {
+        const active = await getPool().query("SELECT COUNT(*)::int AS count FROM ticket_types WHERE panel_id=$1 AND enabled=TRUE", [panelId]);
+        if (active.rows[0].count > 1) return context.reply({ content: "Disable all but one ticket type before switching this panel to Single Ticket mode.", ephemeral: true });
+      }
       if (nextChannel && nextChannel.id !== panel.panel_channel_id && panel.panel_message_id) {
         const oldChannel = await i.guild.channels.fetch(panel.panel_channel_id).catch(() => null);
         const oldMessage = oldChannel?.isTextBased() ? await oldChannel.messages.fetch(panel.panel_message_id).catch(() => null) : null;
