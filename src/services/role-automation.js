@@ -34,18 +34,22 @@ async function assignConfiguredRole(member, roleId, reason) {
 async function handleBoostMessage(message) {
   const boostTypes = new Set([8]);
   if (!message.guild || !boostTypes.has(message.type) || !message.author || message.author.bot) return;
+  const announcedCount = Math.max(1, Math.min(20, Number.parseInt(String(message.content || "").trim(), 10) || 1));
   const result = await getPool().query(
-    "INSERT INTO member_boost_events (guild_id,user_id,boost_count,last_boost_at) VALUES ($1,$2,1,NOW()) " +
-    "ON CONFLICT (guild_id,user_id) DO UPDATE SET boost_count=member_boost_events.boost_count+1,last_boost_at=NOW() " +
+    "INSERT INTO member_boost_events (guild_id,user_id,boost_count,last_boost_at) VALUES ($1,$2,$3,NOW()) " +
+    "ON CONFLICT (guild_id,user_id) DO UPDATE SET boost_count=member_boost_events.boost_count+EXCLUDED.boost_count,last_boost_at=NOW() " +
     "RETURNING boost_count",
-    [message.guild.id, message.author.id]
+    [message.guild.id, message.author.id, announcedCount]
   );
   const count = Number(result.rows[0]?.boost_count || 0);
   const settings = await getRoleSettings(message.guild.id);
-  const roleId = count >= 2 ? settings.automation.secondBoostRoleId : settings.automation.boostRoleId;
-  if (roleId) {
-    const member = await message.guild.members.fetch(message.author.id).catch(() => null);
-    if (member) await assignConfiguredRole(member, roleId, count >= 2 ? "Second server boost milestone" : "Server boost milestone");
+  const member = await message.guild.members.fetch(message.author.id).catch(() => null);
+  if (!member) return;
+  if (count >= 1 && settings.automation.boostRoleId) {
+    await assignConfiguredRole(member, settings.automation.boostRoleId, "Server boost milestone");
+  }
+  if (count >= 2 && settings.automation.secondBoostRoleId) {
+    await assignConfiguredRole(member, settings.automation.secondBoostRoleId, "Second server boost milestone");
   }
 }
 
