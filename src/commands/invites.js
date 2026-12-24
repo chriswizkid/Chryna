@@ -1,5 +1,5 @@
 const { EmbedBuilder } = require("discord.js");
-const { getDatabase } = require("../database/mongo");
+const { getDatabase } = require("../database/postgres");
 
 function registerInviteCommands(registerCommand) {
   registerCommand({
