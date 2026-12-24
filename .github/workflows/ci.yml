@@ -2,9 +2,9 @@ name: Chryna Bot Checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, neon-migration]
   pull_request:
-    branches: [main]
+    branches: [main, neon-migration]
 
 jobs:
   syntax:
