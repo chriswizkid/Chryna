@@ -4,6 +4,17 @@ const { getPool } = require("../database/postgres");
 const userBuckets = new Map();
 const duplicateBuckets = new Map();
 const lastAction = new Map();
+const settingsCache = new Map();
+
+async function getAutoModSettings(guildId) {
+  const now = Date.now();
+  const cached = settingsCache.get(guildId);
+  if (cached && now - cached.loadedAt < 10000) return cached.settings;
+  const result = await getPool().query("SELECT automod FROM guild_configs WHERE guild_id=$1 LIMIT 1", [guildId]);
+  const settings = result.rows[0]?.automod ?? null;
+  settingsCache.set(guildId, { settings, loadedAt: now });
+  return settings;
+}
 
 function countEmoji(value) {
   return [...String(value).matchAll(/\p{Extended_Pictographic}/gu)].length;
@@ -106,8 +117,7 @@ function attachAutoMod(client) {
   client.on(Events.MessageCreate, (message) => {
     void (async () => {
       if (!message.guild || message.author.bot || !message.content || !message.member) return;
-      const result = await getPool().query("SELECT automod FROM guild_configs WHERE guild_id=$1 LIMIT 1", [message.guild.id]);
-      const settings = result.rows[0]?.automod;
+      const settings = await getAutoModSettings(message.guild.id);
       if (!settings?.enabled) return;
       if (message.member.permissions.has(PermissionsBitField.Flags.Administrator) || message.member.permissions.has(PermissionsBitField.Flags.ManageMessages)) return;
       if ((settings.exemptRoleIds || []).some((id) => message.member.roles.cache.has(id))) return;
@@ -131,6 +141,7 @@ function attachAutoMod(client) {
       if (fresh.length) duplicateBuckets.set(key, fresh); else duplicateBuckets.delete(key);
     }
     for (const [key, time] of lastAction) if (time < cutoff) lastAction.delete(key);
+    for (const [key, value] of settingsCache) if (Date.now() - value.loadedAt > 60000) settingsCache.delete(key);
   }, 60 * 60 * 1000);
   if (cleanup.unref) cleanup.unref();
 }
