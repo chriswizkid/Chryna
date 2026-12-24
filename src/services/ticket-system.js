@@ -117,12 +117,16 @@ async function setupTicketSystem(interaction) {
   const channel = interaction.options.getChannel("panel_channel");
   const category = interaction.options.getChannel("category");
   const role = interaction.options.getRole("support_role");
+  const mode = interaction.options.getString("mode") || "selective";
+  const title = interaction.options.getString("title") || "Contact Support";
+  const description = interaction.options.getString("description") || "Select the option that best matches what you need help with.";
+  if (!["single", "multiple", "selective"].includes(mode)) return interaction.reply({ content: "Choose Single, Multiple or Selective mode.", ephemeral: true });
   if (!channel || channel.type !== ChannelType.GuildText) return interaction.reply({ content: "Choose a text channel for the ticket panel.", ephemeral: true });
   if (category && category.type !== ChannelType.GuildCategory) return interaction.reply({ content: "The ticket category must be a category channel.", ephemeral: true });
   await interaction.deferReply({ ephemeral: true });
   const p = await getPool().query(
-    "INSERT INTO ticket_panels (guild_id,name,mode,panel_channel_id,title,description,settings) VALUES ($1,$2,'selective',$3,'Contact Support','Select the option that best matches what you need help with.',$4::jsonb) RETURNING *",
-    [interaction.guildId, "Support " + new Date().toISOString().slice(0, 10), channel.id, JSON.stringify({ showTypeDescriptions: true })]
+    "INSERT INTO ticket_panels (guild_id,name,mode,panel_channel_id,title,description,settings) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING *",
+    [interaction.guildId, "Support " + new Date().toISOString().slice(0, 10), mode, channel.id, title, description, JSON.stringify({ showTypeDescriptions: true })]
   );
   const panel = p.rows[0];
   for (let i = 0; i < DEFAULT_TYPES.length; i++) {
