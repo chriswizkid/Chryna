@@ -1,5 +1,5 @@
 const { EmbedBuilder, PermissionsBitField } = require("discord.js");
-const { getDatabase } = require("../database/mongo");
+const { getDatabase } = require("../database/postgres");
 
 const MAX_TIMEOUT_MS = 28 * 24 * 60 * 60 * 1000;
 
