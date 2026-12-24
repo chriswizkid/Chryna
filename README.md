@@ -38,10 +38,10 @@ Never commit `.env`, bot tokens, OAuth secrets, webhook tokens, encryption keys,
 - `src/database/postgres.js`: Neon/PostgreSQL connection and persistence adapter.
 - `src/bot`: Discord client and command registry.
 - `src/commands`: modular built-in command groups.
-- `src/services`: invite tracking, welcome/goodbye delivery, message history, AFK, runtime lock, and dashboard heartbeat/activity publishing.
+- `src/services`: invite tracking, welcome/goodbye delivery, message history, AFK, runtime lock, dashboard heartbeat/activity publishing, and configurable audit logging.
 - `migrations`: versioned PostgreSQL schema migrations.
 
-Guild configuration and records are always scoped by Discord guild ID. A server's settings or records must never leak into another server. The runtime uses a PostgreSQL lease so a second bot process cannot start alongside the active instance.
+Guild configuration and records are always scoped by Discord guild ID. A server's settings or records must never leak into another server. The runtime uses a PostgreSQL lease so a second bot process cannot start alongside the active instance. The bot reads feature switches from the `guild_configs.modules` JSON object using category keys such as `fun_social`, `moderation`, `member_management`, `utility`, and `server_settings`; an omitted key remains enabled. Audit settings are read from `guild_configs.audit_logs` as `{ enabled, channelId, events }`, with event groups `messages`, `members`, `channels`, `roles`, and `bans`.
 
 ## Development status
 
