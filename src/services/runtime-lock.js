@@ -1,86 +1,62 @@
 const { randomUUID } = require("node:crypto");
-const { getDatabase } = require("../database/mongo");
+const { getPool } = require("../database/postgres");
 
 const LOCK_ID = "chryna-bot-runtime";
 const LEASE_MS = 60_000;
 const RENEW_INTERVAL_MS = 20_000;
 
 async function acquireRuntimeLock(onLost) {
-  const collection = getDatabase().collection("runtime_locks");
+  const pool = getPool();
   const owner = randomUUID();
-  const now = new Date();
-
-  try {
-    const result = await collection.findOneAndUpdate(
-      {
-        _id: LOCK_ID,
-        $or: [
-          { owner },
-          { leaseUntil: { $lte: now } },
-          { leaseUntil: { $exists: false } }
-        ]
-      },
-      {
-        $set: {
-          owner,
-          leaseUntil: new Date(now.getTime() + LEASE_MS),
-          updatedAt: now
-        }
-      },
-      { upsert: true, returnDocument: "after" }
-    );
-
-    const document = result?.value || result;
-    if (!document || document.owner !== owner) {
-      throw new Error("Could not verify ownership of the Chryna runtime lock.");
-    }
-  } catch (error) {
-    if (error?.code === 11000) {
-      throw new Error("Another Chryna bot instance already holds the runtime lock.");
-    }
-    throw error;
+  const acquire = await pool.query(
+    `INSERT INTO runtime_locks (lock_id, owner, lease_until, updated_at)
+     VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 millisecond'), NOW())
+     ON CONFLICT (lock_id) DO UPDATE
+       SET owner = EXCLUDED.owner, lease_until = EXCLUDED.lease_until, updated_at = NOW()
+       WHERE runtime_locks.lease_until <= NOW() OR runtime_locks.owner = EXCLUDED.owner
+     RETURNING owner`,
+    [LOCK_ID, owner, LEASE_MS]
+  );
+  if (acquire.rowCount !== 1 || acquire.rows[0].owner !== owner) {
+    throw new Error("Another Chryna bot instance already holds the runtime lock.");
   }
 
-  console.log("[Chryna] Acquired the single-instance runtime lock.");
+  console.log("[Chryna] Acquired the single-instance PostgreSQL runtime lock.");
   let released = false;
   let lost = false;
+  let heartbeatBusy = false;
 
   const heartbeat = setInterval(async () => {
-    if (released || lost) return;
+    if (released || lost || heartbeatBusy) return;
+    heartbeatBusy = true;
     try {
-      const result = await collection.updateOne(
-        { _id: LOCK_ID, owner },
-        {
-          $set: {
-            leaseUntil: new Date(Date.now() + LEASE_MS),
-            updatedAt: new Date()
-          }
-        }
+      const result = await pool.query(
+        `UPDATE runtime_locks
+         SET lease_until = NOW() + ($3 * INTERVAL '1 millisecond'), updated_at = NOW()
+         WHERE lock_id = $1 AND owner = $2 AND lease_until > NOW()
+         RETURNING owner`,
+        [LOCK_ID, owner, LEASE_MS]
       );
-
-      if (result.matchedCount !== 1) {
+      if (result.rowCount !== 1) {
         lost = true;
         clearInterval(heartbeat);
-        console.error("[Chryna] Runtime lock ownership was lost. Stopping this instance.");
+        console.error("[Chryna] Runtime lock ownership was lost.");
         if (typeof onLost === "function") await onLost();
       }
     } catch (error) {
-      // A temporary database/network failure is not proof that another instance owns the lock.
-      console.error("[Chryna] Runtime lock heartbeat failed; will retry:", error.message);
+      console.error("[Chryna] Runtime lock heartbeat failed; retrying:", error.message);
+    } finally {
+      heartbeatBusy = false;
     }
   }, RENEW_INTERVAL_MS);
-
   heartbeat.unref?.();
 
   return async function releaseRuntimeLock() {
     if (released) return;
     released = true;
     clearInterval(heartbeat);
-    await collection.deleteOne({ _id: LOCK_ID, owner }).catch((error) => {
-      console.error("[Chryna] Could not release runtime lock cleanly:", error.message);
-    });
-    console.log("[Chryna] Released the runtime lock.");
+    await pool.query("DELETE FROM runtime_locks WHERE lock_id = $1 AND owner = $2", [LOCK_ID, owner]);
+    console.log("[Chryna] Released the PostgreSQL runtime lock.");
   };
 }
-
 module.exports = { acquireRuntimeLock };
