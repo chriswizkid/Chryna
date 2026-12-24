@@ -11,7 +11,7 @@ if (slashCommands.length > 100) {
   process.exit(1);
 }
 
-const requiredTicketCommands = [
+const forbiddenTicketConfigurationCommands = [
   "ticket-setup",
   "ticket-panels",
   "ticket-type-add",
@@ -27,9 +27,11 @@ const requiredTicketCommands = [
   "ticket-type-delete",
   "ticket-type-order"
 ];
-const missing = requiredTicketCommands.filter((name) => !prefixCommands.has(name));
-if (missing.length) {
-  console.error("Missing ticket administration commands:", missing.join(", "));
+const exposedTicketConfigurationCommands = forbiddenTicketConfigurationCommands.filter(
+  (name) => prefixCommands.has(name) || names.includes(name)
+);
+if (exposedTicketConfigurationCommands.length) {
+  console.error("Ticket configuration must remain website-only:", exposedTicketConfigurationCommands.join(", "));
   process.exit(1);
 }
 
@@ -42,5 +44,5 @@ for (const command of slashCommands) {
 
 console.log(
   "Slash command registry passed: " + slashCommands.length +
-  " unique commands; " + requiredTicketCommands.length + " ticket administration commands present."
+  " unique commands; ticket configuration commands are website-only."
 );
