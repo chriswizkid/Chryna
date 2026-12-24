@@ -1,6 +1,6 @@
 # Chryna feature inventory
 
-Audited against `neon-migration` at commit `6eab636318992e29ca5ba1f7df5fa08a414dc9e9` on 2026-12-24. This is a code inventory, not a roadmap or a claim that unimplemented features exist.
+Audited against `neon-migration` on 2026-12-24. This is a code inventory, not a roadmap or a claim that unimplemented features exist.
 
 ## Command inventory
 
@@ -17,7 +17,7 @@ The bot registers 42 global slash commands and also exposes prefix commands wher
 | Server Information | `serverinfo`, `roleinfo` | Read-only server/role information | Discord commands only |
 | Server Management | `slowmode`, `lock`, `unlock` | Channel management controls, gated by Manage Channels | Discord commands only |
 | Utility | `afk`, `purge`, `snipe`, `cs`, `es`, `ces` | AFK visibility where practical; message-history tools should remain permission-gated and ephemeral/limited | AFK and message caches are in-memory; purge and history commands are Discord-only |
-| Tickets | `ticket-setup` | Full visual ticket builder and live ticket manager | Multi-panel bot engine and schema are now implemented on neon-migration; website UI and live Discord validation remain pending |
+| Tickets | `ticket-setup`, `ticket-panels`, `ticket-type-add`, `ticket-question-add`, `ticket-type-requirements`, `ticket-type-toggle`, `ticket-panel-toggle`, `ticket-panel-logs` | Full visual ticket builder and live ticket manager | Multi-panel bot engine and Discord setup commands are implemented on neon-migration; automated behaviour tests, website UI and live Discord validation remain pending |
 
 ## Event and service inventory
 
@@ -32,7 +32,7 @@ The bot registers 42 global slash commands and also exposes prefix commands wher
 | `ChannelCreate` / `ChannelDelete` | Logs channel creation/deletion | `guild_configs.audit_logs` | Logging event toggles |
 | `RoleCreate` / `RoleDelete` | Logs role creation/deletion | `guild_configs.audit_logs` | Logging event toggles |
 | `GuildBanAdd` / `GuildBanRemove` | Logs ban/unban events | `guild_configs.audit_logs` | Logging event toggles |
-| Ticket `interactionCreate` | Opens, claims, closes and reopens basic tickets | `ticket_configs`, `tickets` | Full ticket builder and live ticket manager |
+| Ticket `interactionCreate` | Opens, claims, closes with reason, reopens and staff-deletes tickets; collects multi-page questions and stores transcripts/events | `ticket_panels`, `ticket_types`, `tickets`, `ticket_sequences`, `ticket_drafts`, `ticket_events`, `ticket_transcripts` | Ticket builder, ticket list, staff activity and transcript manager |
 
 ## Configuration and persistence currently present
 
@@ -41,7 +41,8 @@ The bot registers 42 global slash commands and also exposes prefix commands wher
 - `warnings`, `staff_actions`: moderation records.
 - `command_usage`: command usage events.
 - `bot_runtime_status`, `bot_activity`: runtime heartbeat and bot lifecycle activity.
-- `ticket_configs`, `tickets`: one basic panel per guild and ticket records.
+- `ticket_configs`, `tickets`: legacy compatibility for existing basic ticket panels and ticket records.
+- `ticket_panels`, `ticket_types`, `ticket_sequences`, `ticket_drafts`, `ticket_events`, `ticket_transcripts`: shared multi-panel ticket engine.
 - `webhook_records`, `audit_configs`, `custom_commands`: schema foundations only; no corresponding active webhook/custom-command feature service or command was found in this code snapshot.
 
 ## Important implementation findings
@@ -52,7 +53,7 @@ The bot registers 42 global slash commands and also exposes prefix commands wher
 4. AFK state, deleted-message cache, edited-message cache, invite snapshots, and truth/dare cooldowns are in process memory; they are not durable database-backed settings.
 5. The module gate derives keys mechanically from command category strings. Categories such as `Fun & Social`, `Server Information`, `Server Management`, and `Tickets` therefore produce different keys. The existing dashboard integration doc's short list of module keys is incomplete and must be replaced by a canonical module registry shared by bot and website.
 6. Moderation and member-management actions rely on Discord permissions and role hierarchy. The website must perform server-side permission checks and the bot must independently validate permissions before executing Discord actions.
-7. The original basic ticket engine has been replaced on neon-migration with a shared multi-panel engine: single/multiple/selective panels, per-type categories and requirements, up to 12 questions collected in five-field modal pages, Access or Access+Mention role modes, claim/close-with-reason/reopen/staff-delete actions, ticket event history and paginated transcripts. The website builder and live Discord end-to-end validation are still pending.
+7. The original basic ticket engine has been replaced on neon-migration with a shared multi-panel engine: single/multiple/selective panels, per-type categories and requirements, up to 12 questions collected in five-field modal pages, Access or Access+Mention role modes, claim/close-with-reason/reopen/staff-delete actions, ticket event history and paginated transcripts. Discord setup commands now create/list panels, add types and questions, set requirements, toggle panels/types and configure transcript logs. Automated behaviour tests, website builder and live Discord end-to-end validation are still pending.
 8. The website source is not part of this bot repository snapshot. The website audit must be completed against its actual source before claiming full website coverage. The existing local dashboard was previously reported as a separate local Next.js project; it needs to be added to an accessible GitHub repository or supplied as project files before its routes, components, and server actions can be exhaustively audited.
 
 ## Website coverage rule
