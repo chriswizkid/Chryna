@@ -145,7 +145,7 @@ async function handleTicketButton(interaction) {
     return true;
   }
 
-  const match = interaction.customId.match(/^(chryna:ticket:(?:claim|close|reopen):)(\\d+)$/);
+  const match = interaction.customId.match(/^(chryna:ticket:(?:claim|close|reopen):)(\d+)$/);
   if (!match) return false;
   const action = match[1];
   const ticketId = Number(match[2]);
