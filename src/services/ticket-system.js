@@ -255,12 +255,18 @@ async function getTicket(id, guildId) {
 }
 async function isStaff(interaction, ticket) {
   if (interaction.memberPermissions && (interaction.memberPermissions.has(PermissionFlagsBits.ManageChannels) || interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild))) return true;
+  let roleIds = [];
   if (ticket.ticket_type_id) {
     const r = await getPool().query("SELECT access_role_ids FROM ticket_types WHERE ticket_type_id=$1 AND guild_id=$2", [ticket.ticket_type_id, interaction.guildId]);
-    return (r.rows[0]?.access_role_ids || []).some((id) => interaction.member?.roles?.cache?.has(id));
+    roleIds = r.rows[0]?.access_role_ids || [];
+  } else {
+    const r = await getPool().query("SELECT support_role_id FROM ticket_configs WHERE guild_id=$1", [interaction.guildId]);
+    if (r.rows[0]?.support_role_id) roleIds = [r.rows[0].support_role_id];
   }
-  const r = await getPool().query("SELECT support_role_id FROM ticket_configs WHERE guild_id=$1", [interaction.guildId]);
-  return Boolean(r.rows[0]?.support_role_id && interaction.member?.roles?.cache?.has(r.rows[0].support_role_id));
+  if (!roleIds.length) return false;
+  const member = interaction.guild.members.cache.get(interaction.user.id)
+    || await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+  return Boolean(member && roleIds.some((id) => member.roles.cache.has(id)));
 }
 async function transcript(channel) {
   const collected = [];
