@@ -26,8 +26,8 @@ function findViolation(message, settings) {
   const lower = content.toLowerCase();
   const blocked = (settings.blockedWords || []).map((word) => String(word).trim().toLowerCase()).filter(Boolean).find((word) => lower.includes(word));
   if (blocked) return "Blocked word or phrase";
-  if ((settings.links?.enabled || settings.blockInvites) && hasBlockedLink(content, settings.links || settings)) return "Blocked link or invite";
-  if (settings.mentions?.enabled && message.mentions.users.size + message.mentions.roles.size > Number(settings.mentions.max ?? 5)) return "Excessive mentions";
+  if ((settings.links?.enabled || settings.blockInvites) && hasBlockedLink(content, { ...(settings.links || {}), blockInvites: settings.blockInvites })) return "Blocked link or invite";
+  if (settings.mentions?.enabled && message.mentions.users.size + message.mentions.roles.size + (message.mentions.everyone ? 1 : 0) > Number(settings.mentions.max ?? 5)) return "Excessive mentions";
 
   const caps = settings.caps || {};
   const letters = content.match(/[a-z]/gi) || [];
@@ -66,8 +66,12 @@ async function recordViolation(message, rule, settings) {
   let action = "flagged";
   const permissions = message.guild.members.me?.permissions;
   if (settings.deleteMessage !== false && permissions?.has(PermissionsBitField.Flags.ManageMessages)) {
-    await message.delete().catch(() => {});
-    action = "deleted";
+    try {
+      await message.delete();
+      action = "deleted";
+    } catch {
+      action = "flagged (message deletion failed)";
+    }
   }
 
   const seconds = Math.max(0, Math.min(3600, Number(settings.timeoutSeconds || 0)));
