@@ -108,3 +108,10 @@ CREATE TABLE IF NOT EXISTS ticket_drafts (
   FOREIGN KEY (ticket_type_id) REFERENCES ticket_types (ticket_type_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS ticket_drafts_expiry_idx ON ticket_drafts (expires_at);
+
+ALTER TABLE tickets
+  ADD COLUMN IF NOT EXISTS control_message_id TEXT;
+
+ALTER TABLE ticket_panels
+  ADD COLUMN IF NOT EXISTS last_synced_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS sync_error TEXT;
