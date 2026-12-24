@@ -520,21 +520,24 @@ async function purgeExpiredTicketTranscripts(client) {
       "SELECT ticket_id,guild_id,dm_channel_id,dm_message_id,delivery_channel_id,delivery_message_id FROM ticket_transcripts WHERE expires_at<=NOW() AND expired_at IS NULL ORDER BY expires_at LIMIT 100"
     );
     for (const row of expired.rows) {
+      let deliveryCleanupComplete = true;
       for (const [channelId, messageId] of [
         [row.dm_channel_id, row.dm_message_id],
         [row.delivery_channel_id, row.delivery_message_id]
       ]) {
         if (!channelId || !messageId) continue;
         const channel = await client.channels.fetch(channelId).catch(() => null);
-        if (!channel || !channel.isTextBased()) continue;
+        if (!channel) continue;
+        if (!channel.isTextBased()) { deliveryCleanupComplete = false; continue; }
         const message = await channel.messages.fetch(messageId).catch(() => null);
         if (message && message.author?.id === client.user.id) {
-          await message.delete().catch(() => {});
+          try { await message.delete(); }
+          catch { deliveryCleanupComplete = false; }
         }
       }
       await getPool().query(
-        "UPDATE ticket_transcripts SET content=NULL,expired_at=NOW(),dm_channel_id=NULL,dm_message_id=NULL,delivery_message_id=NULL WHERE ticket_id=$1 AND expired_at IS NULL",
-        [row.ticket_id]
+        "UPDATE ticket_transcripts SET content=NULL,expired_at=CASE WHEN $2 THEN NOW() ELSE NULL END,dm_channel_id=CASE WHEN $2 THEN NULL ELSE dm_channel_id END,dm_message_id=CASE WHEN $2 THEN NULL ELSE dm_message_id END,delivery_message_id=CASE WHEN $2 THEN NULL ELSE delivery_message_id END WHERE ticket_id=$1 AND expired_at IS NULL",
+        [row.ticket_id, deliveryCleanupComplete]
       );
     }
   } catch (error) {
