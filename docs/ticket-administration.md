@@ -1,10 +1,10 @@
-# Chryna Discord ticket administration
+# Chryna ticket operations
 
-All commands below require **Manage Server** or **Manage Channels**. They are slash commands and write to the same Neon ticket tables used by the dashboard contract.
+Ticket configuration is exclusively available on the Chryna website. Discord has no ticket setup or configuration commands. Members and staff use the published Discord panels and ticket controls to operate tickets.
 
 ## Create a panel
 
-Run `/ticket-setup` and choose:
+Create panels in the website ticket builder. Choose Single, Multiple or Selective mode, then configure panel content, channel and ticket types.
 
 - **Single Ticket** — one button and one ticket type.
 - **Multiple Tickets** — one button per enabled ticket type.
@@ -16,7 +16,7 @@ The response includes a panel ID. Use `/ticket-panels` later to list panel IDs a
 
 ## Add and configure ticket types
 
-Use `/ticket-type-add` with the panel ID, label and description. Optionally set a ticket category and access role.
+Create and manage ticket types in the website builder. Configure categories, eligibility text, access roles, separate mention roles, questions (up to 12), button styles, emojis, ordering and enabled state there.
 
 Permission modes:
 - **Access only** — access role can view and respond.
@@ -48,21 +48,16 @@ A ticket type supports up to 12 questions. Discord modals allow five fields per 
 
 ## Panel management
 
-- `/ticket-panel-edit` — change title, description, mode, colour or panel channel. When moved, the old message is marked retired and a new panel is published in the new channel.
-- `/ticket-panel-toggle` — disable or re-enable the panel.
-- `/ticket-panel-logs` — choose the channel for closed-ticket transcripts.
-
-The bot synchronizes panel changes automatically. Successful sync time and errors are stored on the panel row.
+All panel settings are changed on the website and synchronized to Discord automatically. The bot records sync timestamps and errors.
 
 ## Ticket lifecycle
 
 Members open tickets from the published panel. The ticket channel includes:
 - Claim (authorised staff only).
 - Close (opener or authorised staff; a reason is required).
-- Reopen (opener or authorised staff).
 - Delete (authorised staff, only after close).
 
-Closing stores a transcript and event record. If a transcript log channel is configured, Chryna posts the transcript there. The database keeps the transcript for authorised staff tooling.
+There is deliberately no reopen action. Transcript generation is optional. When enabled, Chryna creates a TXT file, DMs it to the person who closed the ticket, posts it to the configured destination and stores it for authorised website transcript logs. The website destination selector offers an existing channel, **Create one for me** (a private server channel with ticket-staff access), or **None**. Disabling transcripts prevents generation and delivery.
 
 ## Staging validation checklist
 
@@ -74,7 +69,7 @@ Before production deployment, test in the private Chryna support server:
 5. Verify requirements acknowledgement and staff review.
 6. Disable and re-enable a type and panel; verify panel message updates.
 7. Move a panel channel and verify the old message is retired.
-8. Open, claim, close with a reason, inspect transcript delivery, reopen and staff-delete a test ticket.
+8. Open, claim, close with a reason, verify optional transcript delivery, and staff-delete a test ticket.
 9. Verify users without Manage Server/Manage Channels cannot run setup commands.
 10. Check logs for panel sync errors and Discord permission failures.
 
