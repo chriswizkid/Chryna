@@ -215,15 +215,19 @@ class Collection {
   }
   async deleteOne(filter) {
     const values = [];
+    const where = buildWhere(this.def, filter, values);
     const result = await getPool().query(
-      "DELETE FROM " + this.def.table + buildWhere(this.def, filter, values) + " LIMIT 1",
+      "DELETE FROM " + this.def.table + " WHERE ctid = (SELECT ctid FROM " + this.def.table + where + " LIMIT 1)",
       values
-    ).catch(async (error) => {
-      if (!/syntax error/i.test(error.message)) throw error;
-      const retryValues = [];
-      const where = buildWhere(this.def, filter, retryValues);
-      return getPool().query("DELETE FROM " + this.def.table + where + " AND ctid IN (SELECT ctid FROM " + this.def.table + where + " LIMIT 1)", [...retryValues, ...retryValues]);
-    });
+    );
+    return { deletedCount: result.rowCount };
+  }
+  async deleteMany(filter) {
+    const values = [];
+    const result = await getPool().query(
+      "DELETE FROM " + this.def.table + buildWhere(this.def, filter, values),
+      values
+    );
     return { deletedCount: result.rowCount };
   }
 }
