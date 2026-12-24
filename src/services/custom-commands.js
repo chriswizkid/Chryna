@@ -65,8 +65,7 @@ async function runCustomCommand(message, input, prefix) {
 
     const response = fillTemplate(definition.response, message, args, prefix);
     if (response) {
-      const channelId = definition.redirectChannelId || message.channel.id;
-      const channel = channelId === message.channel.id ? message.channel : await message.guild.channels.fetch(channelId);
+      const channel = message.channel;
       if (!channel?.isTextBased() || !channel.isSendable()) throw new Error("Response channel is unavailable.");
       await channel.send({ content: response, allowedMentions: { parse: [], users: [], roles: [], repliedUser: false } });
     }
@@ -79,7 +78,14 @@ async function runCustomCommand(message, input, prefix) {
       "UPDATE custom_commands SET last_error=$3 WHERE id=$1 AND guild_id=$2",
       [command.id, message.guild.id, String(error.message || "Execution failed").slice(0, 500)]
     ).catch(() => {});
-    if (definition.outputErrorAsResponse) await message.reply("That custom command could not be completed.").catch(() => {});
+    if (definition.outputErrorAsResponse) {
+      const errorChannel = definition.redirectErrorChannelId
+        ? await message.guild.channels.fetch(definition.redirectErrorChannelId).catch(() => null)
+        : message.channel;
+      if (errorChannel?.isTextBased() && errorChannel.isSendable()) {
+        await errorChannel.send({ content: "That custom command could not be completed.", allowedMentions: { parse: [] } }).catch(() => {});
+      }
+    }
   }
   return true;
 }
