@@ -20,6 +20,7 @@ Status meanings:
 | Website-only ticket configuration | In progress | Discord configuration commands are removed; website builder and API remain blocked on website source. |
 | Discord ticket panel display and interaction | Implemented but not tested | Bot displays and operates panels configured through the website. |
 | Optional transcript generation and delivery | Implemented but not tested | Migration 005 and bot delivery path added: closer DM, existing/create/none destination and private auto-created channel. Website controls and logs still pending. |
+| Seven-day transcript retention | Implemented but not tested | Migration 006 adds expiry metadata; bot removes stored content and delivered Discord messages after seven days, retrying failed Discord deletions. Apply and test on dev DB before staging. |
 
 
 
@@ -68,6 +69,7 @@ Status meanings:
 | Ticket panel/type synchronization trigger | Completed and tested | Parent panel timestamp updates on type insert/update/delete. |
 | Website data contract | Implemented but not tested | Documented in `docs/dashboard-integration.md`; live website integration pending. |
 | Optional transcript schema (migration 005) | Implemented but not tested | Adds per-panel transcript enablement, destination mode/channel and file metadata; must be applied and verified on dev branch. |
+| Transcript retention schema (migration 006) | Implemented but not tested | Adds seven-day expiry, expiry state and Discord delivery message references; must be applied and verified on dev branch. |
 | Production migration/release | Not started | Do not migrate production until staging and backup checks pass. |
 
 ## Discord OAuth and security
@@ -103,7 +105,7 @@ Status meanings:
 
 ## Current priority order
 
-1. Finish optional transcript delivery, private transcript-channel creation and website transcript-log contract.
+1. Verify optional transcript delivery and seven-day automatic retention, including migration 006 and retry behaviour.
 2. Add automated tests for ticket permissions and lifecycle (without reopen).
 3. Audit and integrate the actual Next.js website source once available.
 4. Complete staging validation on the private support server.
