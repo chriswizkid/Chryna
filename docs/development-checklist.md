@@ -17,15 +17,15 @@ Status meanings:
 |---|---|---|
 | Existing core, fun/social, moderation, invites, member management, utility, server settings | Implemented but not tested | Existing commands retained; regression testing required. |
 | Shared multi-panel ticket engine | Implemented but not tested | Single, multiple and selective render modes; lifecycle and transcripts need live Discord validation. |
-| Discord ticket panel setup | Implemented but not tested | `/ticket-setup` supports mode, channel, category, support role, title and description. |
-| List panels | Implemented but not tested | `/ticket-panels` shows IDs and sync errors. |
-| Add ticket types | Implemented but not tested | `/ticket-type-add` supports category, access role, Access or Access+Mention. |
-| Add up to 12 questions | Implemented but not tested | `/ticket-question-add`; forms paginate in groups of five. |
-| Configure type requirements | Implemented but not tested | `/ticket-type-requirements`. |
-| Enable/disable panels and types | Implemented but not tested | `/ticket-panel-toggle`, `/ticket-type-toggle`. |
-| Configure transcript log channel | Implemented but not tested | `/ticket-panel-logs`. |
-| Ticket claim, close reason, reopen, staff delete, transcript | Implemented but not tested | Requires Discord end-to-end tests and permission checks. |
-| Per-type edit/delete/reorder/emoji/button style management | Not started | Must be available through bot and dashboard. |
+| Website-only ticket configuration | In progress | Discord configuration commands are removed; website builder and API remain blocked on website source. |
+| Discord ticket panel display and interaction | Implemented but not tested | Bot displays and operates panels configured through the website. |
+
+
+
+
+
+| Ticket claim, close reason, staff delete | Implemented but not tested | Reopen is intentionally not supported. |
+
 | Ticket manager/list/activity UI | Not started | Website work. |
 | Complete Discord feature regression pass | Not started | Do not deploy to public production until passed. |
 
@@ -101,8 +101,8 @@ Status meanings:
 
 ## Current priority order
 
-1. Finish Discord ticket type administration and validate command definitions.
-2. Add automated tests for ticket configuration, permissions and state transitions.
+1. Finish optional transcript delivery, private transcript-channel creation and website transcript-log contract.
+2. Add automated tests for ticket permissions and lifecycle (without reopen).
 3. Audit and integrate the actual Next.js website source once available.
 4. Complete staging validation on the private support server.
 5. Only then prepare production deployment.
