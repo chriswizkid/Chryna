@@ -18,6 +18,7 @@ async function main() {
 
     releaseRuntimeLock = await acquireRuntimeLock(async () => {
       console.error("[Chryna] Runtime lock lost; shutting down to avoid duplicate bot instances.");
+      if (stopStatusPublisher) await stopStatusPublisher(false);
       if (client) client.destroy();
       await closeDatabase();
       process.exitCode = 1;
