@@ -184,7 +184,7 @@ class Collection {
       values.push(encodeValue(this.def, field, value));
       return column(this.def, field) + " = $" + values.length;
     });
-    if (this.def.table === "guild_configs" && !Object.hasOwn(set, "updatedAt")) {
+    if (this.def.table === "guild_configs" && Object.keys(set).length > 0 && !Object.hasOwn(set, "updatedAt")) {
       assignments.push("updated_at = NOW()");
     }
     if (assignments.length) {
