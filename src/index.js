@@ -4,10 +4,12 @@ const { loadEnv } = require("./config/env");
 const { connectDatabase, closeDatabase } = require("./database/postgres");
 const { acquireRuntimeLock } = require("./services/runtime-lock");
 const { createBotClient } = require("./bot/client");
+const { startStatusPublisher } = require("./services/status-publisher");
 
 async function main() {
   let client;
   let releaseRuntimeLock;
+  let stopStatusPublisher;
   let shuttingDown = false;
 
   try {
@@ -22,11 +24,13 @@ async function main() {
     });
 
     client = createBotClient();
+    stopStatusPublisher = startStatusPublisher(client);
     const shutdown = async (signal) => {
       if (shuttingDown) return;
       shuttingDown = true;
       console.log(`[Chryna] Received ${signal}; shutting down gracefully.`);
       try {
+        if (stopStatusPublisher) await stopStatusPublisher();
         client.destroy();
         if (releaseRuntimeLock) await releaseRuntimeLock();
         await closeDatabase();
