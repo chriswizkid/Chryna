@@ -416,15 +416,7 @@ async function handleButton(interaction) {
   }
   if (action === "open" || action === "type") {
     if (action === "open" && !a[1]) {
-      const legacy = await getPool().query("SELECT * FROM ticket_configs WHERE guild_id=$1 AND enabled=TRUE", [interaction.guildId]);
-      const config = legacy.rows[0];
-      if (!config) { await interaction.reply({ content: "Tickets are not configured in this server.", ephemeral: true }); return true; }
-      const type = {
-        label: "General Support", type_key: "support", category_id: config.category_id,
-        access_role_ids: config.support_role_id ? [config.support_role_id] : [],
-        mention_role_ids: [], permission_mode: "access", ticket_type_id: null
-      };
-      await createTicket(interaction, { panel_id: null, color: 0x8174F2 }, type, {}, null);
+      await interaction.reply({ content: "This ticket panel is no longer configured. Please use a current panel from the Chryna website.", ephemeral: true });
       return true;
     }
     const panel = await getPanel(a[1], interaction.guildId);
@@ -471,7 +463,7 @@ async function handleButton(interaction) {
     if (!staff || ticket.status !== "closed") { await interaction.reply({ content: "Only authorised staff can delete a closed ticket.", ephemeral: true }); return true; }
     await getPool().query("UPDATE tickets SET status='deleted' WHERE id=$1", [ticket.id]);
     await event(ticket.id, interaction.guildId, "deleted", interaction.user.id);
-    await interaction.reply({ content: "Ticket channel deleted. Its transcript remains saved.", ephemeral: true });
+    await interaction.reply({ content: "Ticket channel deleted.", ephemeral: true });
     await channel.delete("Ticket deleted by " + interaction.user.tag); return true;
   }
   return false;
@@ -514,6 +506,9 @@ async function handleModal(interaction) {
   }
   return false;
 }
+function isDiscordNotFound(error) {
+  return error?.status === 404 || error?.code === 10003 || error?.code === 10008;
+}
 async function purgeExpiredTicketTranscripts(client) {
   try {
     const expired = await getPool().query(
@@ -526,17 +521,33 @@ async function purgeExpiredTicketTranscripts(client) {
         [row.delivery_channel_id, row.delivery_message_id]
       ]) {
         if (!channelId || !messageId) continue;
-        const channel = await client.channels.fetch(channelId).catch(() => null);
-        if (!channel) continue;
+        let channel;
+        try {
+          channel = await client.channels.fetch(channelId);
+        } catch (error) {
+          if (isDiscordNotFound(error)) continue;
+          deliveryCleanupComplete = false;
+          continue;
+        }
+        if (!channel) { deliveryCleanupComplete = false; continue; }
         if (!channel.isTextBased()) { deliveryCleanupComplete = false; continue; }
-        const message = await channel.messages.fetch(messageId).catch(() => null);
-        if (message && message.author?.id === client.user.id) {
-          try { await message.delete(); }
-          catch { deliveryCleanupComplete = false; }
+        let message;
+        try {
+          message = await channel.messages.fetch(messageId);
+        } catch (error) {
+          if (isDiscordNotFound(error)) continue;
+          deliveryCleanupComplete = false;
+          continue;
+        }
+        if (!message) { deliveryCleanupComplete = false; continue; }
+        if (message.author?.id !== client.user.id) { deliveryCleanupComplete = false; continue; }
+        try { await message.delete(); }
+        catch (error) {
+          if (!isDiscordNotFound(error)) deliveryCleanupComplete = false;
         }
       }
       await getPool().query(
-        "UPDATE ticket_transcripts SET content=NULL,expired_at=CASE WHEN $2 THEN NOW() ELSE NULL END,dm_channel_id=CASE WHEN $2 THEN NULL ELSE dm_channel_id END,dm_message_id=CASE WHEN $2 THEN NULL ELSE dm_message_id END,delivery_message_id=CASE WHEN $2 THEN NULL ELSE delivery_message_id END WHERE ticket_id=$1 AND expired_at IS NULL",
+        "UPDATE ticket_transcripts SET content=CASE WHEN $2 THEN NULL ELSE content END,expired_at=CASE WHEN $2 THEN NOW() ELSE NULL END,dm_channel_id=CASE WHEN $2 THEN NULL ELSE dm_channel_id END,dm_message_id=CASE WHEN $2 THEN NULL ELSE dm_message_id END,delivery_channel_id=CASE WHEN $2 THEN NULL ELSE delivery_channel_id END,delivery_message_id=CASE WHEN $2 THEN NULL ELSE delivery_message_id END WHERE ticket_id=$1 AND expired_at IS NULL",
         [row.ticket_id, deliveryCleanupComplete]
       );
     }
