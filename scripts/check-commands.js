@@ -23,7 +23,9 @@ const requiredTicketCommands = [
   "ticket-question-remove",
   "ticket-panel-edit",
   "ticket-panel-toggle",
-  "ticket-panel-logs"
+  "ticket-panel-logs",
+  "ticket-type-delete",
+  "ticket-type-order"
 ];
 const missing = requiredTicketCommands.filter((name) => !prefixCommands.has(name));
 if (missing.length) {
