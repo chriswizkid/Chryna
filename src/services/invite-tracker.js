@@ -1,5 +1,5 @@
 const { Events } = require("discord.js");
-const { getDatabase } = require("../database/mongo");
+const { getDatabase } = require("../database/postgres");
 const { sendMemberMessage } = require("./member-messages");
 
 const snapshots = new Map();
