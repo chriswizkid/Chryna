@@ -4,7 +4,7 @@ const {
   Partials,
   Events
 } = require("discord.js");
-const { getDatabase } = require("../database/mongo");
+const { getDatabase } = require("../database/postgres");
 const { prefixCommands, slashCommands } = require("./commands");
 const { attachInviteTracker } = require("../services/invite-tracker");
 const { attachMessageCache, handleAfkMessage } = require("../services/message-cache");
