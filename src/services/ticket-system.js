@@ -1,232 +1,397 @@
 const {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  ChannelType,
-  EmbedBuilder,
-  PermissionFlagsBits
+  ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType,
+  EmbedBuilder, ModalBuilder, PermissionFlagsBits, StringSelectMenuBuilder,
+  TextInputBuilder, TextInputStyle
 } = require("discord.js");
+const { randomUUID } = require("node:crypto");
 const { getPool } = require("../database/postgres");
 
-const OPEN_ID = "chryna:ticket:open";
-const CLAIM_PREFIX = "chryna:ticket:claim:";
-const CLOSE_PREFIX = "chryna:ticket:close:";
-const REOPEN_PREFIX = "chryna:ticket:reopen:";
+const P = "chryna:ticket:";
+const PAGE_SIZE = 5;
+const MAX_QUESTIONS = 12;
+const DEFAULT_TYPES = [
+  ["general-support", "General Support", "Ask a question or get help from the team.", {}],
+  ["custom-role", "Custom Role", "Request a custom role.", { text: "Requires at least 2 server boosts. If you do not meet this requirement, use General Support." }],
+  ["host-giveaway", "Host Giveaway", "Request help to host a giveaway.", { text: "Include the giveaway details, prize, duration and proposed rules." }],
+  ["giveaway-prize-claim", "Giveaway Prize Claim", "Claim a prize from a community giveaway.", { text: "Include the giveaway you won and any proof requested by the team." }],
+  ["content-creator", "Content Creator", "Apply for creator access.", { text: "Requires 400+ subscribers or followers, an active channel/profile and published uploads." }],
+  ["pro-player", "Pro Player", "Apply for Pro Player access.", { text: "Standard requirement: Diamond 1 or higher. Staff may review configured exceptions." }]
+];
 
-function ticketControls(ticketId, closed = false) {
-  const buttons = closed
-    ? [new ButtonBuilder().setCustomId(REOPEN_PREFIX + ticketId).setLabel("Reopen").setStyle(ButtonStyle.Success)]
-    : [
-        new ButtonBuilder().setCustomId(CLAIM_PREFIX + ticketId).setLabel("Claim").setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(CLOSE_PREFIX + ticketId).setLabel("Close").setStyle(ButtonStyle.Danger)
-      ];
-  return new ActionRowBuilder().addComponents(buttons);
+function slug(value) {
+  return String(value || "support").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 35) || "support";
 }
-
-async function setupTicketSystem(interaction) {
-  const panelChannel = interaction.options.getChannel("panel_channel");
-  const category = interaction.options.getChannel("category");
-  const supportRole = interaction.options.getRole("support_role");
-  if (!panelChannel || panelChannel.type !== ChannelType.GuildText) {
-    return interaction.reply({ content: "Choose a text channel for the ticket panel.", ephemeral: true });
-  }
-  if (category && category.type !== ChannelType.GuildCategory) {
-    return interaction.reply({ content: "The ticket category must be a category channel.", ephemeral: true });
-  }
-
-  const pool = getPool();
-  await pool.query(
-    `INSERT INTO ticket_configs (guild_id, panel_channel_id, category_id, support_role_id, enabled)
-     VALUES ($1, $2, $3, $4, TRUE)
-     ON CONFLICT (guild_id) DO UPDATE SET panel_channel_id = EXCLUDED.panel_channel_id,
-       category_id = EXCLUDED.category_id, support_role_id = EXCLUDED.support_role_id,
-       enabled = TRUE, updated_at = NOW()`,
-    [interaction.guildId, panelChannel.id, category?.id || null, supportRole?.id || null]
-  );
-
-  const embed = new EmbedBuilder()
-    .setColor(0x8174F2)
-    .setTitle("Contact Support")
-    .setDescription("Need help? Press the button below to create a private support ticket.");
-  const message = await panelChannel.send({
-    embeds: [embed],
-    components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(OPEN_ID).setLabel("Create Ticket").setStyle(ButtonStyle.Primary)
-    )]
-  });
-  await pool.query(
-    "UPDATE ticket_configs SET panel_message_id = $2, updated_at = NOW() WHERE guild_id = $1",
-    [interaction.guildId, message.id]
-  );
-  return interaction.reply({ content: "Ticket panel created in " + panelChannel.toString() + ".", ephemeral: true });
+function controls(id, closed) {
+  const list = closed
+    ? [new ButtonBuilder().setCustomId(P + "reopen:" + id).setLabel("Reopen").setStyle(ButtonStyle.Success),
+       new ButtonBuilder().setCustomId(P + "delete:" + id).setLabel("Delete").setStyle(ButtonStyle.Danger)]
+    : [new ButtonBuilder().setCustomId(P + "claim:" + id).setLabel("Claim").setStyle(ButtonStyle.Primary),
+       new ButtonBuilder().setCustomId(P + "close:" + id).setLabel("Close").setStyle(ButtonStyle.Danger)];
+  return new ActionRowBuilder().addComponents(list);
 }
-
-async function createTicket(interaction) {
-  const pool = getPool();
-  const configResult = await pool.query(
-    "SELECT * FROM ticket_configs WHERE guild_id = $1 AND enabled = TRUE",
-    [interaction.guildId]
-  );
-  const config = configResult.rows[0];
-  if (!config) return interaction.reply({ content: "Tickets are not configured in this server yet.", ephemeral: true });
-
-  await interaction.deferReply({ ephemeral: true });
-  const counterResult = await pool.query(
-    "UPDATE ticket_configs SET ticket_counter = ticket_counter + 1, updated_at = NOW() WHERE guild_id = $1 RETURNING ticket_counter",
-    [interaction.guildId]
-  );
-  const ticketNumber = counterResult.rows[0]?.ticket_counter;
-  if (!ticketNumber) return interaction.editReply("Could not allocate a ticket number. Please try again.");
-
-  const permissionOverwrites = [
-    { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-    {
-      id: interaction.user.id,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles]
-    },
-    {
-      id: interaction.client.user.id,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages]
+function renderPanel(panel, types) {
+  const embed = new EmbedBuilder().setColor(Number(panel.color) || 0x8174F2)
+    .setTitle(String(panel.title || "Contact Support").slice(0, 256))
+    .setDescription(String(panel.description || "Choose a ticket type below.").slice(0, 4000))
+    .setFooter({ text: "Chryna Tickets" });
+  if (panel.settings && panel.settings.showTypeDescriptions) {
+    embed.addFields(types.slice(0, 10).map((t) => ({ name: t.label, value: String(t.description || "Open this ticket type.").slice(0, 1024) })));
+  }
+  const enabled = types.filter((t) => t.enabled).slice(0, 25);
+  let components = [];
+  if (panel.mode === "single" && enabled[0]) {
+    components = [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(P + "open:" + panel.panel_id + ":" + enabled[0].ticket_type_id)
+        .setLabel(String((panel.settings && panel.settings.buttonLabel) || "Create Ticket").slice(0, 80))
+        .setStyle(ButtonStyle.Primary)
+    )];
+  } else if (panel.mode === "selective" && enabled.length) {
+    const menu = new StringSelectMenuBuilder().setCustomId(P + "select:" + panel.panel_id)
+      .setPlaceholder(String((panel.settings && panel.settings.selectPlaceholder) || "Select a ticket type").slice(0, 150))
+      .addOptions(enabled.map((t) => ({
+        label: String(t.label).slice(0, 100), value: t.ticket_type_id,
+        description: String(t.description || t.label).slice(0, 100),
+        ...(t.emoji ? { emoji: t.emoji } : {})
+      })));
+    components = [new ActionRowBuilder().addComponents(menu)];
+  } else if (panel.mode === "multiple") {
+    for (let i = 0; i < enabled.length; i += 5) {
+      const styles = { primary: ButtonStyle.Primary, secondary: ButtonStyle.Secondary, success: ButtonStyle.Success, danger: ButtonStyle.Danger };
+      components.push(new ActionRowBuilder().addComponents(enabled.slice(i, i + 5).map((t) =>
+        new ButtonBuilder().setCustomId(P + "type:" + panel.panel_id + ":" + t.ticket_type_id)
+          .setLabel(String(t.label).slice(0, 80)).setStyle(styles[t.button_style] || ButtonStyle.Primary)
+          .setEmoji(t.emoji || null)
+      )));
     }
-  ];
-  if (config.support_role_id) {
-    permissionOverwrites.push({
-      id: config.support_role_id,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
-    });
   }
-
+  return { embeds: [embed], components };
+}
+async function getPanel(id, guildId) {
+  const r = await getPool().query("SELECT * FROM ticket_panels WHERE panel_id=$1 AND guild_id=$2 AND enabled=TRUE", [id, guildId]);
+  return r.rows[0] || null;
+}
+async function getType(panelId, typeId, guildId) {
+  const r = await getPool().query("SELECT * FROM ticket_types WHERE panel_id=$1 AND ticket_type_id=$2 AND guild_id=$3 AND enabled=TRUE", [panelId, typeId, guildId]);
+  return r.rows[0] || null;
+}
+async function getTypes(panelId) {
+  const r = await getPool().query("SELECT * FROM ticket_types WHERE panel_id=$1 AND enabled=TRUE ORDER BY sort_order,created_at", [panelId]);
+  return r.rows;
+}
+async function syncPanel(client, panel) {
+  if (!panel.panel_channel_id) return;
+  const guild = client.guilds.cache.get(panel.guild_id);
+  if (!guild) return;
+  const channel = await guild.channels.fetch(panel.panel_channel_id).catch(() => null);
+  if (!channel || channel.type !== ChannelType.GuildText) {
+    await getPool().query("UPDATE ticket_panels SET sync_error=$2 WHERE panel_id=$1", [panel.panel_id, "Panel channel is missing or is not a text channel."]);
+    return;
+  }
+  const payload = renderPanel(panel, await getTypes(panel.panel_id));
+  let message = panel.panel_message_id ? await channel.messages.fetch(panel.panel_message_id).catch(() => null) : null;
+  if (message) await message.edit(payload);
+  else message = await channel.send(payload);
+  await getPool().query("UPDATE ticket_panels SET panel_message_id=$2,last_synced_at=NOW(),sync_error=NULL WHERE panel_id=$1", [panel.panel_id, message.id]);
+}
+async function syncTicketPanels(client) {
+  try {
+    const r = await getPool().query("SELECT * FROM ticket_panels WHERE enabled=TRUE AND panel_channel_id IS NOT NULL AND (last_synced_at IS NULL OR updated_at>last_synced_at) ORDER BY created_at LIMIT 100");
+    for (const panel of r.rows) {
+      try { await syncPanel(client, panel); }
+      catch (e) {
+        console.error("[Chryna] Ticket panel sync failed:", e.message);
+        await getPool().query("UPDATE ticket_panels SET sync_error=$2 WHERE panel_id=$1", [panel.panel_id, String(e.message).slice(0, 1000)]).catch(() => {});
+      }
+    }
+  } catch (e) { console.error("[Chryna] Ticket panel sync query failed:", e.message); }
+}
+async function setupTicketSystem(interaction) {
+  const channel = interaction.options.getChannel("panel_channel");
+  const category = interaction.options.getChannel("category");
+  const role = interaction.options.getRole("support_role");
+  if (!channel || channel.type !== ChannelType.GuildText) return interaction.reply({ content: "Choose a text channel for the ticket panel.", ephemeral: true });
+  if (category && category.type !== ChannelType.GuildCategory) return interaction.reply({ content: "The ticket category must be a category channel.", ephemeral: true });
+  await interaction.deferReply({ ephemeral: true });
+  const p = await getPool().query(
+    "INSERT INTO ticket_panels (guild_id,name,mode,panel_channel_id,title,description,settings) VALUES ($1,$2,'selective',$3,'Contact Support','Select the option that best matches what you need help with.',$4::jsonb) RETURNING *",
+    [interaction.guildId, "Support " + new Date().toISOString().slice(0, 10), channel.id, JSON.stringify({ showTypeDescriptions: true })]
+  );
+  const panel = p.rows[0];
+  for (let i = 0; i < DEFAULT_TYPES.length; i++) {
+    const t = DEFAULT_TYPES[i];
+    await getPool().query(
+      "INSERT INTO ticket_types (guild_id,panel_id,type_key,label,description,category_id,requirements,access_role_ids,mention_role_ids,permission_mode,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::text[],ARRAY[]::text[],'access',$9)",
+      [interaction.guildId, panel.panel_id, t[0], t[1], t[2], category ? category.id : null, JSON.stringify(t[3]), role ? [role.id] : [], i]
+    );
+  }
+  await syncPanel(interaction.client, panel);
+  return interaction.editReply("Selective ticket panel created in " + channel.toString() + " with six starter ticket types. Customise categories, questions, requirements and staff access in the Chryna dashboard.");
+}
+async function allocateNumber(guildId) {
+  const r = await getPool().query(
+    "INSERT INTO ticket_sequences (guild_id,next_ticket_number) VALUES ($1,1) ON CONFLICT (guild_id) DO UPDATE SET next_ticket_number=ticket_sequences.next_ticket_number+1,updated_at=NOW() RETURNING next_ticket_number",
+    [guildId]
+  );
+  return r.rows[0].next_ticket_number;
+}
+async function event(ticketId, guildId, type, actorId, details) {
+  await getPool().query("INSERT INTO ticket_events (ticket_id,guild_id,event_type,actor_id,details) VALUES ($1,$2,$3,$4,$5::jsonb)",
+    [ticketId, guildId, type, actorId || null, JSON.stringify(details || {})]);
+}
+async function createTicket(interaction, panel, type, answers, draftId) {
+  await interaction.deferReply({ ephemeral: true });
+  const number = await allocateNumber(interaction.guildId);
+  const access = Array.isArray(type.access_role_ids) ? type.access_role_ids : [];
+  const mention = type.permission_mode === "access_mention" && Array.isArray(type.mention_role_ids) ? type.mention_role_ids : [];
+  const overwrites = [
+    { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks] },
+    { id: interaction.client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks] },
+    ...access.map((id) => ({ id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }))
+  ];
   let channel;
+  let ticketId;
   try {
     channel = await interaction.guild.channels.create({
-      name: "ticket-" + String(ticketNumber).padStart(4, "0"),
-      type: ChannelType.GuildText,
-      parent: config.category_id || undefined,
-      permissionOverwrites,
-      reason: "Support ticket opened by " + interaction.user.tag
+      name: "ticket-" + String(number).padStart(4, "0") + "-" + slug(type.type_key || type.label),
+      type: ChannelType.GuildText, parent: type.category_id || undefined,
+      permissionOverwrites: overwrites, reason: "Ticket opened by " + interaction.user.tag
     });
-    const insert = await pool.query(
-      `INSERT INTO tickets (guild_id, ticket_number, channel_id, creator_id, category, status)
-       VALUES ($1, $2, $3, $4, 'support', 'open') RETURNING id`,
-      [interaction.guildId, ticketNumber, channel.id, interaction.user.id]
+    const inserted = await getPool().query(
+      "INSERT INTO tickets (guild_id,ticket_number,channel_id,creator_id,category,status,panel_id,ticket_type_id,answers,opener_name) VALUES ($1,$2,$3,$4,$5,'open',$6,$7,$8::jsonb,$9) RETURNING id",
+      [interaction.guildId, number, channel.id, interaction.user.id, type.type_key || "support", panel.panel_id || null, type.ticket_type_id || null, JSON.stringify(answers || {}), interaction.user.tag]
     );
-    const ticketId = insert.rows[0].id;
-    const embed = new EmbedBuilder()
-      .setColor(0x8174F2)
-      .setTitle("Ticket #" + ticketNumber)
-      .setDescription("Welcome " + interaction.user.toString() + ". Describe what you need help with and a staff member will respond.")
+    ticketId = inserted.rows[0].id;
+    const fields = Object.entries(answers || {}).slice(0, 12).map(([k, v]) => ({ name: String(k).slice(0, 256), value: String(v || "—").slice(0, 1024) }));
+    const embed = new EmbedBuilder().setColor(Number(panel.color) || 0x8174F2)
+      .setTitle("Ticket #" + number + " • " + String(type.label || "Support").slice(0, 180))
+      .setDescription("Welcome " + interaction.user.toString() + ". A team member will be with you shortly.")
       .addFields({ name: "Opened by", value: interaction.user.tag, inline: true });
-    await channel.send({
-      content: config.support_role_id ? "<@&" + config.support_role_id + "> " + interaction.user.toString() : interaction.user.toString(),
-      embeds: [embed],
-      components: [ticketControls(ticketId)],
-      allowedMentions: {
-        users: [interaction.user.id],
-        roles: config.support_role_id ? [config.support_role_id] : []
-      }
-    });
-    return interaction.editReply("Your ticket has been created: " + channel.toString());
-  } catch (error) {
-    if (channel) await channel.delete("Ticket setup failed; cleaning up").catch(() => {});
-    console.error("[Chryna] Ticket creation failed:", error);
-    return interaction.editReply("I couldn't create your ticket. Check my channel and permission settings, then try again.");
+    if (fields.length) embed.addFields(fields);
+    const content = [interaction.user.toString(), ...mention.map((id) => "<@&" + id + ">")].join(" ");
+    const msg = await channel.send({ content, embeds: [embed], components: [controls(ticketId, false)], allowedMentions: { users: [interaction.user.id], roles: mention, parse: [] } });
+    await getPool().query("UPDATE tickets SET control_message_id=$2 WHERE id=$1", [ticketId, msg.id]);
+    await event(ticketId, interaction.guildId, "created", interaction.user.id, { panelId: panel.panel_id || null, type: type.type_key || "support" });
+    if (draftId) await getPool().query("DELETE FROM ticket_drafts WHERE draft_id=$1", [draftId]);
+    return interaction.editReply("Your ticket is ready: " + channel.toString());
+  } catch (e) {
+    if (channel) await channel.delete("Ticket creation failed").catch(() => {});
+    if (ticketId) await getPool().query("DELETE FROM tickets WHERE id=$1", [ticketId]).catch(() => {});
+    console.error("[Chryna] Ticket creation failed:", e);
+    return interaction.editReply("I couldn't create your ticket. Check my channel permissions and the selected category, then try again.");
   }
 }
-
-async function handleTicketButton(interaction) {
-  if (!interaction.isButton() || !interaction.customId.startsWith("chryna:ticket:")) return false;
-  if (!interaction.guild || !interaction.guildId) {
-    await interaction.reply({ content: "Tickets can only be used inside a server.", ephemeral: true });
-    return true;
-  }
-
-  if (interaction.customId === OPEN_ID) {
-    await createTicket(interaction);
-    return true;
-  }
-
-  const match = interaction.customId.match(/^(chryna:ticket:(?:claim|close|reopen):)(\d+)$/);
-  if (!match) return false;
-  const action = match[1];
-  const ticketId = Number(match[2]);
-  const result = await getPool().query(
-    "SELECT * FROM tickets WHERE id = $1 AND guild_id = $2",
-    [ticketId, interaction.guildId]
+function questionsOf(type) {
+  const list = Array.isArray(type.questions) ? type.questions : [];
+  if (list.length > MAX_QUESTIONS) throw new Error("A ticket type can have at most 12 questions.");
+  return list;
+}
+async function showQuestions(interaction, draftId, page, type) {
+  const list = questionsOf(type);
+  const start = page * PAGE_SIZE;
+  const batch = list.slice(start, start + PAGE_SIZE);
+  const modal = new ModalBuilder().setCustomId(P + "questions:" + draftId + ":" + page)
+    .setTitle((String(type.label || "Ticket") + " • Questions " + (page + 1)).slice(0, 45));
+  modal.addComponents(batch.map((q, i) => {
+    const input = new TextInputBuilder().setCustomId("a" + (start + i))
+      .setLabel(String(q.label || q.question || "Question " + (start + i + 1)).slice(0, 45))
+      .setStyle(q.style === "paragraph" ? TextInputStyle.Paragraph : TextInputStyle.Short)
+      .setRequired(q.required !== false).setMaxLength(Math.min(1000, Math.max(1, Number(q.maxLength) || 500)));
+    if (q.placeholder) input.setPlaceholder(String(q.placeholder).slice(0, 100));
+    return new ActionRowBuilder().addComponents(input);
+  }));
+  return interaction.showModal(modal);
+}
+async function startType(interaction, panel, type) {
+  const list = questionsOf(type);
+  const id = randomUUID();
+  await getPool().query("INSERT INTO ticket_drafts (draft_id,guild_id,panel_id,ticket_type_id,user_id) VALUES ($1,$2,$3,$4,$5)",
+    [id, interaction.guildId, panel.panel_id, type.ticket_type_id, interaction.user.id]);
+  const req = typeof type.requirements === "string" ? type.requirements : (type.requirements && (type.requirements.text || type.requirements.description)) || "";
+  if (req) return interaction.reply({
+    content: "**" + type.label + " requirements**\n" + String(req).slice(0, 1500) + "\n\nPlease confirm that you have read these requirements.",
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(P + "accept:" + id).setLabel("I understand, continue").setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(P + "cancel:" + id).setLabel("Cancel").setStyle(ButtonStyle.Secondary)
+    )], ephemeral: true
+  });
+  if (!list.length) return createTicket(interaction, panel, type, {}, id);
+  return showQuestions(interaction, id, 0, type);
+}
+async function loadDraft(id, interaction) {
+  const r = await getPool().query(
+    "SELECT d.draft_id,d.guild_id,d.panel_id,d.ticket_type_id,d.user_id,d.answers,p.color,t.label,t.type_key,t.questions,t.requirements,t.category_id,t.access_role_ids,t.mention_role_ids,t.permission_mode FROM ticket_drafts d JOIN ticket_panels p ON p.panel_id=d.panel_id AND p.guild_id=d.guild_id JOIN ticket_types t ON t.ticket_type_id=d.ticket_type_id AND t.panel_id=p.panel_id WHERE d.draft_id=$1 AND d.guild_id=$2 AND d.user_id=$3 AND d.expires_at>NOW()",
+    [id, interaction.guildId, interaction.user.id]
   );
-  const ticket = result.rows[0];
-  if (!ticket || !ticket.channel_id) {
-    await interaction.reply({ content: "This ticket record could not be found.", ephemeral: true });
+  return r.rows[0] || null;
+}
+async function submitQuestions(interaction, id, page) {
+  const draft = await loadDraft(id, interaction);
+  if (!draft) { await interaction.reply({ content: "This form expired. Please start again.", ephemeral: true }); return; }
+  const list = questionsOf(draft);
+  const answers = { ...(draft.answers || {}) };
+  const start = page * PAGE_SIZE;
+  for (let i = start; i < Math.min(start + PAGE_SIZE, list.length); i++) {
+    answers[String(list[i].label || list[i].question || "Question " + (i + 1))] = interaction.fields.getTextInputValue("a" + i);
+  }
+  await getPool().query("UPDATE ticket_drafts SET answers=$2::jsonb,expires_at=NOW()+INTERVAL '30 minutes' WHERE draft_id=$1", [id, JSON.stringify(answers)]);
+  if ((page + 1) * PAGE_SIZE < list.length) { await showQuestions(interaction, id, page + 1, draft); return; }
+  const panel = await getPanel(draft.panel_id, interaction.guildId);
+  const type = await getType(draft.panel_id, draft.ticket_type_id, interaction.guildId);
+  if (!panel || !type) { await interaction.reply({ content: "This ticket type is no longer available.", ephemeral: true }); return; }
+  await createTicket(interaction, panel, type, answers, id);
+}
+async function getTicket(id, guildId) {
+  const r = await getPool().query("SELECT * FROM tickets WHERE id=$1 AND guild_id=$2", [id, guildId]);
+  return r.rows[0] || null;
+}
+async function isStaff(interaction, ticket) {
+  if (interaction.memberPermissions && (interaction.memberPermissions.has(PermissionFlagsBits.ManageChannels) || interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild))) return true;
+  if (ticket.ticket_type_id) {
+    const r = await getPool().query("SELECT access_role_ids FROM ticket_types WHERE ticket_type_id=$1 AND guild_id=$2", [ticket.ticket_type_id, interaction.guildId]);
+    return (r.rows[0]?.access_role_ids || []).some((id) => interaction.member?.roles?.cache?.has(id));
+  }
+  const r = await getPool().query("SELECT support_role_id FROM ticket_configs WHERE guild_id=$1", [interaction.guildId]);
+  return Boolean(r.rows[0]?.support_role_id && interaction.member?.roles?.cache?.has(r.rows[0].support_role_id));
+}
+async function transcript(channel) {
+  const result = await channel.messages.fetch({ limit: 100 });
+  const ordered = [...result.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+  const lines = ordered.map((m) => "[" + new Date(m.createdTimestamp).toISOString() + "] " +
+    (m.author ? m.author.tag + " (" + m.author.id + ")" : "Unknown") + ": " + (m.content || "") +
+    ([...m.attachments.values()].length ? " [Attachments: " + [...m.attachments.values()].map((a) => a.url).join(" ") + "]" : ""));
+  return { content: lines.join("\n").slice(0, 150000), count: ordered.length };
+}
+async function closeTicket(interaction, ticket, channel, reason) {
+  const t = await transcript(channel);
+  await getPool().query("UPDATE tickets SET status='closed',closed_at=NOW(),closed_by=$2,close_reason=$3 WHERE id=$1",
+    [ticket.id, interaction.user.id, reason.slice(0, 1000)]);
+  await getPool().query(
+    "INSERT INTO ticket_transcripts (ticket_id,guild_id,channel_id,content,message_count) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (ticket_id) DO UPDATE SET content=EXCLUDED.content,message_count=EXCLUDED.message_count,created_at=NOW()",
+    [ticket.id, interaction.guildId, channel.id, t.content, t.count]);
+  await event(ticket.id, interaction.guildId, "closed", interaction.user.id, { reason });
+  await channel.permissionOverwrites.edit(ticket.creator_id, { SendMessages: false }).catch(() => {});
+  const msg = ticket.control_message_id ? await channel.messages.fetch(ticket.control_message_id).catch(() => null) : null;
+  if (msg) await msg.edit({ content: "Ticket closed by " + interaction.user.toString() + ". Reason: " + reason, components: [controls(ticket.id, true)], allowedMentions: { users: [interaction.user.id], parse: [] } }).catch(() => {});
+  else await channel.send({ content: "Ticket closed by " + interaction.user.toString() + ". Reason: " + reason, components: [controls(ticket.id, true)] });
+  let logId = null;
+  if (ticket.panel_id) {
+    const r = await getPool().query("SELECT log_channel_id FROM ticket_panels WHERE panel_id=$1", [ticket.panel_id]);
+    logId = r.rows[0]?.log_channel_id || null;
+  } else {
+    const r = await getPool().query("SELECT panel_channel_id FROM ticket_configs WHERE guild_id=$1", [interaction.guildId]);
+    logId = r.rows[0]?.panel_channel_id || null;
+  }
+  const log = logId ? await interaction.guild.channels.fetch(logId).catch(() => null) : null;
+  if (log?.isTextBased() && log.isSendable()) {
+    const file = new AttachmentBuilder(Buffer.from(t.content || "No messages captured.", "utf8"), { name: "ticket-" + ticket.ticket_number + "-transcript.txt" });
+    await log.send({ content: "Transcript for ticket #" + ticket.ticket_number + ". Closed by " + interaction.user.tag + ". Reason: " + reason, files: [file], allowedMentions: { parse: [] } }).catch((e) => console.error("[Chryna] Transcript delivery failed:", e.message));
+  }
+}
+async function handleButton(interaction) {
+  if (!interaction.isButton() || !interaction.customId.startsWith(P)) return false;
+  const a = interaction.customId.slice(P.length).split(":");
+  const action = a[0];
+  if (action === "open" || action === "type") {
+    const panel = await getPanel(a[1], interaction.guildId);
+    const typeId = a[2] || (await getTypes(a[1]))[0]?.ticket_type_id;
+    const type = panel && typeId ? await getType(a[1], typeId, interaction.guildId) : null;
+    if (!panel || !type) { await interaction.reply({ content: "This ticket type is unavailable.", ephemeral: true }); return true; }
+    await startType(interaction, panel, type); return true;
+  }
+  if (action === "accept" || action === "cancel") {
+    const d = await loadDraft(a[1], interaction);
+    if (!d) { await interaction.reply({ content: "This form expired. Please start again.", ephemeral: true }); return true; }
+    if (action === "cancel") { await getPool().query("DELETE FROM ticket_drafts WHERE draft_id=$1", [a[1]]); await interaction.update({ content: "Ticket request cancelled.", components: [] }); return true; }
+    const panel = await getPanel(d.panel_id, interaction.guildId);
+    const type = await getType(d.panel_id, d.ticket_type_id, interaction.guildId);
+    if (!panel || !type) { await interaction.update({ content: "This ticket type is no longer available.", components: [] }); return true; }
+    if (!questionsOf(type).length) await createTicket(interaction, panel, type, {}, a[1]);
+    else await showQuestions(interaction, a[1], 0, type);
     return true;
   }
-  const channel = interaction.guild.channels.cache.get(ticket.channel_id)
-    || await interaction.guild.channels.fetch(ticket.channel_id).catch(() => null);
-  if (!channel) {
-    await interaction.reply({ content: "The ticket channel no longer exists.", ephemeral: true });
-    return true;
+  if (action === "close") {
+    const ticket = await getTicket(Number(a[1]), interaction.guildId);
+    if (!ticket || ticket.status !== "open") { await interaction.reply({ content: "This ticket is not open.", ephemeral: true }); return true; }
+    if (!(await isStaff(interaction, ticket)) && ticket.creator_id !== interaction.user.id) { await interaction.reply({ content: "Only the opener or authorised staff can close this ticket.", ephemeral: true }); return true; }
+    const modal = new ModalBuilder().setCustomId(P + "close-reason:" + ticket.id).setTitle("Close Ticket");
+    modal.addComponents(new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId("reason").setLabel("Reason for closing").setStyle(TextInputStyle.Paragraph).setRequired(true).setMinLength(3).setMaxLength(1000)
+    ));
+    await interaction.showModal(modal); return true;
   }
-
-  const configResult = await getPool().query(
-    "SELECT support_role_id FROM ticket_configs WHERE guild_id = $1",
-    [interaction.guildId]
-  );
-  const supportRoleId = configResult.rows[0]?.support_role_id;
-  const isStaff = interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels)
-    || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)
-    || Boolean(supportRoleId && interaction.member?.roles?.cache?.has(supportRoleId));
-  if (action !== CLAIM_PREFIX && !isStaff && ticket.creator_id !== interaction.user.id) {
-    await interaction.reply({ content: "Only the ticket opener or server staff can do that.", ephemeral: true });
-    return true;
+  const ticket = await getTicket(Number(a[1]), interaction.guildId);
+  if (!ticket) { await interaction.reply({ content: "Ticket record not found.", ephemeral: true }); return true; }
+  const channel = await interaction.guild.channels.fetch(ticket.channel_id).catch(() => null);
+  if (!channel) { await interaction.reply({ content: "Ticket channel no longer exists.", ephemeral: true }); return true; }
+  const staff = await isStaff(interaction, ticket);
+  if (action === "claim") {
+    if (!staff) { await interaction.reply({ content: "Only authorised ticket staff can claim this ticket.", ephemeral: true }); return true; }
+    const r = await getPool().query("UPDATE tickets SET assigned_staff_id=$1 WHERE id=$2 AND guild_id=$3 AND status='open' AND assigned_staff_id IS NULL RETURNING id", [interaction.user.id, ticket.id, interaction.guildId]);
+    if (!r.rowCount) { await interaction.reply({ content: "This ticket is already claimed or closed.", ephemeral: true }); return true; }
+    await event(ticket.id, interaction.guildId, "claimed", interaction.user.id);
+    await interaction.reply({ content: "Ticket claimed by " + interaction.user.toString() + ".", allowedMentions: { users: [interaction.user.id] } }); return true;
   }
-  if (action === CLAIM_PREFIX && !isStaff) {
-    await interaction.reply({ content: "Only staff with Manage Channels or Manage Server can claim tickets.", ephemeral: true });
-    return true;
+  if (action === "reopen") {
+    if (!staff && ticket.creator_id !== interaction.user.id) { await interaction.reply({ content: "Only the opener or authorised staff can reopen this ticket.", ephemeral: true }); return true; }
+    if (ticket.status !== "closed") { await interaction.reply({ content: "This ticket is not closed.", ephemeral: true }); return true; }
+    await getPool().query("UPDATE tickets SET status='open',closed_at=NULL,closed_by=NULL,close_reason=NULL WHERE id=$1", [ticket.id]);
+    await channel.permissionOverwrites.edit(ticket.creator_id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true });
+    await event(ticket.id, interaction.guildId, "reopened", interaction.user.id);
+    await channel.send("Ticket reopened by " + interaction.user.toString() + ".");
+    await interaction.update({ content: "Ticket reopened.", components: [controls(ticket.id, false)] }); return true;
   }
-
-  if (action === CLAIM_PREFIX) {
-    if (ticket.assigned_staff_id) {
-      await interaction.reply({ content: "This ticket has already been claimed.", ephemeral: true });
-      return true;
-    }
-    await getPool().query("UPDATE tickets SET assigned_staff_id = $1 WHERE id = $2 AND guild_id = $3", [interaction.user.id, ticketId, interaction.guildId]);
-    await interaction.reply({ content: "Ticket claimed by " + interaction.user.toString() + ".", allowedMentions: { users: [interaction.user.id] } });
-    return true;
-  }
-
-  if (action === CLOSE_PREFIX) {
-    if (ticket.status !== "open") {
-      await interaction.reply({ content: "This ticket is already closed.", ephemeral: true });
-      return true;
-    }
-    await getPool().query("UPDATE tickets SET status = 'closed', closed_at = NOW() WHERE id = $1 AND guild_id = $2", [ticketId, interaction.guildId]);
-    await channel.permissionOverwrites.edit(ticket.creator_id, { SendMessages: false }).catch(() => {});
-    await interaction.update({ content: "Ticket closed by " + interaction.user.tag + ".", components: [ticketControls(ticketId, true)] });
-    return true;
-  }
-
-  if (action === REOPEN_PREFIX) {
-    if (ticket.status !== "closed") {
-      await interaction.reply({ content: "This ticket is already open.", ephemeral: true });
-      return true;
-    }
-    await getPool().query("UPDATE tickets SET status = 'open', closed_at = NULL WHERE id = $1 AND guild_id = $2", [ticketId, interaction.guildId]);
-    await channel.permissionOverwrites.edit(ticket.creator_id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true }).catch(() => {});
-    await interaction.update({ content: "Ticket reopened by " + interaction.user.tag + ".", components: [ticketControls(ticketId)] });
-    return true;
+  if (action === "delete") {
+    if (!staff || ticket.status !== "closed") { await interaction.reply({ content: "Only authorised staff can delete a closed ticket.", ephemeral: true }); return true; }
+    await getPool().query("UPDATE tickets SET status='deleted' WHERE id=$1", [ticket.id]);
+    await event(ticket.id, interaction.guildId, "deleted", interaction.user.id);
+    await interaction.reply({ content: "Ticket channel deleted. Its transcript remains saved.", ephemeral: true });
+    await channel.delete("Ticket deleted by " + interaction.user.tag); return true;
   }
   return false;
 }
-
+async function handleSelect(interaction) {
+  if (!interaction.isStringSelectMenu() || !interaction.customId.startsWith(P + "select:")) return false;
+  const panelId = interaction.customId.slice((P + "select:").length);
+  const panel = await getPanel(panelId, interaction.guildId);
+  const type = panel ? await getType(panelId, interaction.values[0], interaction.guildId) : null;
+  if (!panel || !type) await interaction.reply({ content: "That ticket type is unavailable.", ephemeral: true });
+  else await startType(interaction, panel, type);
+  return true;
+}
+async function handleModal(interaction) {
+  if (!interaction.isModalSubmit() || !interaction.customId.startsWith(P)) return false;
+  const a = interaction.customId.slice(P.length).split(":");
+  if (a[0] === "questions") { await submitQuestions(interaction, a[1], Number(a[2])); return true; }
+  if (a[0] === "close-reason") {
+    const ticket = await getTicket(Number(a[1]), interaction.guildId);
+    if (!ticket || ticket.status !== "open") { await interaction.reply({ content: "This ticket is no longer open.", ephemeral: true }); return true; }
+    if (!(await isStaff(interaction, ticket)) && ticket.creator_id !== interaction.user.id) { await interaction.reply({ content: "You are not authorised to close this ticket.", ephemeral: true }); return true; }
+    const channel = await interaction.guild.channels.fetch(ticket.channel_id).catch(() => null);
+    if (!channel) { await interaction.reply({ content: "Ticket channel no longer exists.", ephemeral: true }); return true; }
+    const reason = interaction.fields.getTextInputValue("reason").trim();
+    if (reason.length < 3) { await interaction.reply({ content: "Please enter a meaningful closing reason.", ephemeral: true }); return true; }
+    await interaction.deferReply({ ephemeral: true });
+    await closeTicket(interaction, ticket, channel, reason);
+    await interaction.editReply("Ticket closed and transcript saved."); return true;
+  }
+  return false;
+}
 function attachTicketSystem(client) {
   client.on("interactionCreate", async (interaction) => {
     try {
-      await handleTicketButton(interaction);
-    } catch (error) {
-      console.error("[Chryna] Ticket interaction failed:", error);
+      const handled = await handleButton(interaction) || await handleSelect(interaction) || await handleModal(interaction);
+      if (!handled) return;
+    } catch (e) {
+      console.error("[Chryna] Ticket interaction failed:", e);
       if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
         await interaction.reply({ content: "The ticket action failed. Please try again.", ephemeral: true }).catch(() => {});
       }
     }
   });
+  const sync = () => void syncTicketPanels(client);
+  client.once("ready", sync);
+  const timer = setInterval(sync, 15000);
+  if (timer.unref) timer.unref();
 }
-
-module.exports = { setupTicketSystem, attachTicketSystem };
+module.exports = { setupTicketSystem, attachTicketSystem, syncTicketPanels, DEFAULT_TYPES };
