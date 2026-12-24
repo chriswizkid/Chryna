@@ -122,7 +122,7 @@ ALTER TABLE ticket_panels
   ADD COLUMN IF NOT EXISTS sync_error TEXT;
 
 CREATE OR REPLACE FUNCTION touch_ticket_panel_updated_at()
-RETURNS TRIGGER AS $
+RETURNS TRIGGER AS $function$
 BEGIN
   IF TG_OP = 'DELETE' THEN
     UPDATE ticket_panels SET updated_at = NOW() WHERE panel_id = OLD.panel_id;
@@ -131,7 +131,7 @@ BEGIN
   UPDATE ticket_panels SET updated_at = NOW() WHERE panel_id = NEW.panel_id;
   RETURN NEW;
 END;
-$ LANGUAGE plpgsql;
+$function$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS ticket_types_touch_panel ON ticket_types;
 CREATE TRIGGER ticket_types_touch_panel
