@@ -8,6 +8,7 @@ const { getDatabase } = require("../database/postgres");
 const { prefixCommands, slashCommands } = require("./commands");
 const { attachInviteTracker } = require("../services/invite-tracker");
 const { attachMessageCache, handleAfkMessage } = require("../services/message-cache");
+const { attachAuditLogger } = require("../services/audit-logger");
 
 const DEFAULT_PREFIX = "-";
 
@@ -172,6 +173,7 @@ function createBotClient() {
 
   attachInviteTracker(client);
   attachMessageCache(client);
+  attachAuditLogger(client);
 
   client.on(Events.Error, (error) => console.error("[Chryna] Discord client error:", error));
   client.on(Events.Warn, (warning) => console.warn("[Chryna] Discord warning:", warning));
