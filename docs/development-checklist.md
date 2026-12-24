@@ -91,7 +91,7 @@ Status meanings:
 
 | Requirement | Status | Notes |
 |---|---|---|
-| JavaScript syntax CI | Completed and tested | GitHub Actions check passed for recent bot commits; CI is syntax-only. |
+| JavaScript syntax and slash-command registry CI | In progress | Added a registry validator to `npm run check`; latest run must pass before marking complete. |
 | Unit/integration tests | Not started | Add behaviour tests beyond syntax checking. |
 | Private support server staging | Blocked by user action | Staging server exists; updated bot still needs to be deployed there by the operator. |
 | Live Discord ticket flow | Not started | Test panel publish, all modes, questions, roles, claim, close, transcript, reopen and delete. |
