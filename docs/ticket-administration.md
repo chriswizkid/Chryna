@@ -30,6 +30,8 @@ Use:
 - `/ticket-type-roles` — update access/mention role settings.
 - `/ticket-type-requirements` — set eligibility text shown before the member continues.
 - `/ticket-type-toggle` — enable or disable a type.
+- `/ticket-type-order` — move an enabled type to a 1-based display position.
+- `/ticket-type-delete` — permanently delete a type only if it has never been used. Types with ticket history must be disabled instead so old tickets retain their configuration context.
 
 External requirements such as follower counts or competitive rank are reviewed by staff; the bot does not claim to independently verify external services.
 
