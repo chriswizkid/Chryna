@@ -77,10 +77,37 @@ async function getTypes(panelId) {
   const r = await getPool().query("SELECT * FROM ticket_types WHERE panel_id=$1 AND enabled=TRUE ORDER BY sort_order,created_at", [panelId]);
   return r.rows;
 }
+async function ensureTranscriptChannel(client, panel, guild) {
+  if (!panel.transcript_enabled || panel.transcript_channel_mode !== "create" || panel.transcript_channel_id) return;
+  const roles = await getPool().query(
+    "SELECT DISTINCT unnest(access_role_ids) AS role_id FROM ticket_types WHERE panel_id=$1 AND enabled=TRUE",
+    [panel.panel_id]
+  );
+  const overwrites = [
+    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ManageChannels] },
+    ...roles.rows.filter((row) => guild.roles.cache.has(row.role_id)).map((row) => ({
+      id: row.role_id,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
+    }))
+  ];
+  const created = await guild.channels.create({
+    name: "ticket-transcripts",
+    type: ChannelType.GuildText,
+    permissionOverwrites: overwrites,
+    reason: "Private Chryna ticket transcript destination"
+  });
+  const saved = await getPool().query(
+    "UPDATE ticket_panels SET transcript_channel_id=$2,updated_at=NOW() WHERE panel_id=$1 AND transcript_channel_id IS NULL AND transcript_channel_mode='create'",
+    [panel.panel_id, created.id]
+  );
+  if (!saved.rowCount) await created.delete("Another transcript channel was saved first").catch(() => {});
+}
 async function syncPanel(client, panel) {
-  if (!panel.panel_channel_id) return;
   const guild = client.guilds.cache.get(panel.guild_id);
   if (!guild) return;
+  await ensureTranscriptChannel(client, panel, guild);
+  if (!panel.panel_channel_id) return;
   const channel = await guild.channels.fetch(panel.panel_channel_id).catch(() => null);
   if (!channel || channel.type !== ChannelType.GuildText) {
     await getPool().query("UPDATE ticket_panels SET sync_error=$2 WHERE panel_id=$1", [panel.panel_id, "Panel channel is missing or is not a text channel."]);
@@ -321,29 +348,50 @@ async function transcript(channel) {
   };
 }
 async function closeTicket(interaction, ticket, channel, reason) {
-  const t = await transcript(channel);
+  const panelResult = ticket.panel_id
+    ? await getPool().query("SELECT transcript_enabled,transcript_channel_mode,transcript_channel_id,log_channel_id FROM ticket_panels WHERE panel_id=$1 AND guild_id=$2", [ticket.panel_id, interaction.guildId])
+    : { rows: [] };
+  const panel = panelResult.rows[0] || null;
+  const transcriptEnabled = Boolean(panel && panel.transcript_enabled);
+  let transcriptData = null;
+  let transcriptFileName = null;
+  if (transcriptEnabled) {
+    transcriptData = await transcript(channel);
+    transcriptFileName = "ticket-" + ticket.ticket_number + "-transcript.txt";
+    await getPool().query(
+      "INSERT INTO ticket_transcripts (ticket_id,guild_id,channel_id,content,message_count,file_name,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (ticket_id) DO UPDATE SET content=EXCLUDED.content,message_count=EXCLUDED.message_count,file_name=EXCLUDED.file_name,created_by=EXCLUDED.created_by,created_at=NOW()",
+      [ticket.id, interaction.guildId, channel.id, transcriptData.content, transcriptData.count, transcriptFileName, interaction.user.id]
+    );
+  }
   await getPool().query("UPDATE tickets SET status='closed',closed_at=NOW(),closed_by=$2,close_reason=$3 WHERE id=$1",
     [ticket.id, interaction.user.id, reason.slice(0, 1000)]);
-  await getPool().query(
-    "INSERT INTO ticket_transcripts (ticket_id,guild_id,channel_id,content,message_count) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (ticket_id) DO UPDATE SET content=EXCLUDED.content,message_count=EXCLUDED.message_count,created_at=NOW()",
-    [ticket.id, interaction.guildId, channel.id, t.content, t.count]);
-  await event(ticket.id, interaction.guildId, "closed", interaction.user.id, { reason });
+  await event(ticket.id, interaction.guildId, "closed", interaction.user.id, { reason, transcriptGenerated: transcriptEnabled });
   await channel.permissionOverwrites.edit(ticket.creator_id, { SendMessages: false }).catch(() => {});
   const msg = ticket.control_message_id ? await channel.messages.fetch(ticket.control_message_id).catch(() => null) : null;
   if (msg) await msg.edit({ content: "Ticket closed by " + interaction.user.toString() + ". Reason: " + reason, components: [controls(ticket.id, true)], allowedMentions: { users: [interaction.user.id], parse: [] } }).catch(() => {});
   else await channel.send({ content: "Ticket closed by " + interaction.user.toString() + ". Reason: " + reason, components: [controls(ticket.id, true)] });
-  let logId = null;
-  if (ticket.panel_id) {
-    const r = await getPool().query("SELECT log_channel_id FROM ticket_panels WHERE panel_id=$1", [ticket.panel_id]);
-    logId = r.rows[0]?.log_channel_id || null;
-  } else {
-    const r = await getPool().query("SELECT panel_channel_id FROM ticket_configs WHERE guild_id=$1", [interaction.guildId]);
-    logId = r.rows[0]?.panel_channel_id || null;
+  if (!transcriptEnabled || !transcriptData) return;
+  const makeFile = () => new AttachmentBuilder(Buffer.from(transcriptData.content || "No messages captured.", "utf8"), { name: transcriptFileName });
+  try {
+    await interaction.user.send({
+      content: "Transcript for ticket #" + ticket.ticket_number + " (" + interaction.guild.name + ").",
+      files: [makeFile()],
+      allowedMentions: { parse: [] }
+    });
+    await event(ticket.id, interaction.guildId, "transcript_dm_sent", interaction.user.id);
+  } catch (error) {
+    await event(ticket.id, interaction.guildId, "transcript_dm_failed", interaction.user.id, { error: String(error.message).slice(0, 300) });
   }
-  const log = logId ? await interaction.guild.channels.fetch(logId).catch(() => null) : null;
+  const destinationId = panel.transcript_channel_mode === "none" ? null : panel.transcript_channel_id;
+  const log = destinationId ? await interaction.guild.channels.fetch(destinationId).catch(() => null) : null;
   if (log?.isTextBased() && log.isSendable()) {
-    const file = new AttachmentBuilder(Buffer.from(t.content || "No messages captured.", "utf8"), { name: "ticket-" + ticket.ticket_number + "-transcript.txt" });
-    await log.send({ content: "Transcript for ticket #" + ticket.ticket_number + ". Closed by " + interaction.user.tag + ". Reason: " + reason, files: [file], allowedMentions: { parse: [] } }).catch((e) => console.error("[Chryna] Transcript delivery failed:", e.message));
+    await log.send({
+      content: "Transcript for ticket #" + ticket.ticket_number + ". Closed by " + interaction.user.tag + ". Reason: " + reason,
+      files: [makeFile()],
+      allowedMentions: { parse: [] }
+    }).catch(async (error) => {
+      await event(ticket.id, interaction.guildId, "transcript_channel_failed", interaction.user.id, { error: String(error.message).slice(0, 300) });
+    });
   }
 }
 async function handleButton(interaction) {
