@@ -95,7 +95,7 @@ Status meanings:
 | JavaScript syntax and slash-command registry CI | Completed and tested | GitHub Actions run 101 passed syntax and slash-command registry validation, including required ticket admin commands. |
 | Unit/integration tests | Not started | Add behaviour tests beyond syntax checking. |
 | Private support server staging | Blocked by user action | Staging server exists; updated bot still needs to be deployed there by the operator. |
-| Live Discord ticket flow | Not started | Test panel publish, all modes, questions, roles, claim, close, transcript, reopen and delete. |
+| Live Discord ticket flow | Not started | Test panel publish, all modes, questions, roles, claim, close, optional transcript delivery and delete. No reopen. |
 | Wispbyte Node.js 22 runtime | Implemented but not tested | Existing deployment should remain unchanged until staging validation. |
 | Production deployment | Not started | Requires staging pass and explicit operator action. |
 
