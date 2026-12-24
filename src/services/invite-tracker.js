@@ -38,6 +38,15 @@ function attachInviteTracker(client) {
     await Promise.all(readyClient.guilds.cache.map((guild) => refreshSnapshot(guild)));
   });
 
+  // Dashboard changes can enable or disable tracking while the bot is running.
+  // Refresh periodically so newly enabled servers get an invite snapshot without a restart.
+  const snapshotTimer = setInterval(() => {
+    for (const guild of client.guilds.cache.values()) {
+      void refreshSnapshot(guild);
+    }
+  }, 5 * 60 * 1000);
+  if (snapshotTimer.unref) snapshotTimer.unref();
+
   client.on(Events.GuildCreate, (guild) => {
     void refreshSnapshot(guild);
   });
