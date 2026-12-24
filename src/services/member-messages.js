@@ -1,4 +1,4 @@
-const { getDatabase } = require("../database/mongo");
+const { getDatabase } = require("../database/postgres");
 
 function applyTemplate(template, member, inviterId) {
   const guild = member.guild;
