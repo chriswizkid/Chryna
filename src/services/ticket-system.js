@@ -165,8 +165,14 @@ async function handleTicketButton(interaction) {
     return true;
   }
 
+  const configResult = await getPool().query(
+    "SELECT support_role_id FROM ticket_configs WHERE guild_id = $1",
+    [interaction.guildId]
+  );
+  const supportRoleId = configResult.rows[0]?.support_role_id;
   const isStaff = interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels)
-    || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+    || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)
+    || Boolean(supportRoleId && interaction.member?.roles?.cache?.has(supportRoleId));
   if (action !== CLAIM_PREFIX && !isStaff && ticket.creator_id !== interaction.user.id) {
     await interaction.reply({ content: "Only the ticket opener or server staff can do that.", ephemeral: true });
     return true;
