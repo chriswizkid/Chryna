@@ -1,5 +1,6 @@
 const { PermissionsBitField } = require("discord.js");
 const { getPool } = require("../database/postgres");
+const cooldowns = new Map();
 
 function fillTemplate(template, message, args, prefix) {
   const values = {
@@ -44,10 +45,9 @@ async function runCustomCommand(message, input, prefix) {
   const cooldown = Math.max(0, Math.min(3600, Number(definition.cooldownSeconds) || 0));
   if (cooldown) {
     const key = command.id + ":" + message.author.id;
-    globalThis.__chrynaCustomCooldowns ||= new Map();
-    const last = globalThis.__chrynaCustomCooldowns.get(key) || 0;
+    const last = cooldowns.get(key) || 0;
     if (Date.now() - last < cooldown * 1000) return true;
-    globalThis.__chrynaCustomCooldowns.set(key, Date.now());
+    cooldowns.set(key, Date.now());
   }
 
   try {
